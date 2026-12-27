@@ -16,8 +16,8 @@ private val weekdays = listOf("שני", "שלישי", "רביעי", "חמישי"
 fun dateText(s: String?): String? = s?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     ?.let { "${it.dayOfMonth} ב${months[it.monthValue - 1]}" + if (it.year > LocalDate.now().year + 1) " ${it.year}" else "" }
 
-/** What is new about a title. `label` stands at the foot of a leading poster, `line` above the name, `mark` is the icon of its service. */
-data class News(val label: String = "", val line: String = "", val mark: String? = null)
+/** What is new about a title. `label` stands at the foot of a leading poster, `line` above the name. */
+data class News(val label: String = "", val line: String = "")
 
 /** Looks a title up once and remembers. Same rules as in the phone remote. */
 object Novelty {
@@ -34,8 +34,8 @@ object Novelty {
         waiting[t.key] = arrayListOf(tell)
         scope.launch {
             val news = withContext(Dispatchers.IO) {
-                Tmdb.get("/${t.kind.tmdb}/${t.tmdb}?language=he-IL&append_to_response=watch/providers")?.let { d ->
-                    News(label(d, t.kind) ?: "", listOfNotNull(Discovery.rank(t), coming(d, t.kind)).joinToString("  ·  "), Discovery.mark(d, t.kind))
+                Tmdb.get("/${t.kind.tmdb}/${t.tmdb}?language=he-IL&append_to_response=release_dates")?.let { d ->
+                    News(label(d, t.kind) ?: "", listOfNotNull(Discovery.rank(t), coming(d, t.kind)).joinToString("  ·  "))
                 }
             }
             if (news != null) known[t.key] = news
@@ -45,9 +45,26 @@ object Novelty {
 
     private fun age(s: String?): Long? = s?.let { runCatching { ChronoUnit.DAYS.between(LocalDate.parse(it), LocalDate.now()) }.getOrNull() }
 
+    /** From TMDB's list of releases: whether it can already be bought or streamed, and if not, from what day.
+     *  Here or in America first; other countries only where these say nothing. */
+    fun atHome(d: JSONObject): Pair<Boolean, String?> {
+        val today = LocalDate.now().toString(); val near = ArrayList<String>(); val far = ArrayList<String>()
+        for (c in d.optJSONArray("results")?.objects() ?: emptyList()) {
+            val days = c.optJSONArray("release_dates")?.objects()?.filter { it.optInt("type") == 4 }?.mapNotNull { it.text("release_date")?.take(10) } ?: emptyList()
+            if (c.optString("iso_3166_1") in listOf("IL", "US", "GB")) near += days else far += days
+        }
+        if (near.any { it <= today }) return true to null
+        near.minOrNull()?.let { return false to it }
+        return if (far.any { it <= today }) true to null else false to far.minOrNull()
+    }
+
     /** "פרק חדש ביום רביעי" */
     private fun coming(d: JSONObject, k: Kind): String? {
-        if (k.movies) return d.text("release_date")?.takeIf { (age(it) ?: 0) < 0 }?.let { "יוצא ב-${dateText(it)}" }
+        if (k.movies) {
+            // What matters is when it can be seen at home, not in the cinemas.
+            val (out, next) = atHome(d.optJSONObject("release_dates") ?: return null)
+            return if (out) null else dateText(next)?.let { "לצפייה בבית מ-$it" } ?: if ((age(d.text("release_date")) ?: 999) < 120) "בקרוב לצפייה בבית" else null
+        }
         val next = d.optJSONObject("next_episode_to_air") ?: return null
         val date = next.text("air_date") ?: return null
         val left = -(age(date) ?: return null)

@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 sealed interface Item {
     val id: String
     data class Poster(val title: Title, val ranked: Boolean = false, val seen: Boolean = title.kind.movies && Store.isSeen(title),
-                      /** The icon of its service; ASK looks it up. */ val mark: String? = null, val label: String? = null) : Item { override val id get() = title.key }
+                      val label: String? = null) : Item { override val id get() = title.key }
     data class Tile(override val id: String, val name: String, val tint: Int, val logo: String?, val square: Boolean, val white: Boolean = false) : Item
     data class Chip(override val id: String, val text: String, val on: Boolean = false, val icon: Int? = null) : Item
     /** A wide picture: `big` has the logo on it, the small one its name under it. */
@@ -47,13 +47,10 @@ sealed interface Row {
     class Custom(override val id: String, val view: View) : Row
 }
 
-const val ASK = "?"
-
-/** `marks`: the posters carry the icon of their service. In a shelf of one service all of them are from there. */
-fun Rail.row(marks: Boolean = false) = Row.Shelf(id, title, when (shelf) {
+fun Rail.row() = Row.Shelf(id, title, when (shelf) {
     "athome" -> items.map { Item.Wide(it, it.genreLine(), true) }
-    "soon" -> items.map { Item.Poster(it, label = dateText(it.date)) }
-    else -> items.mapIndexed { i, t -> Item.Poster(t, ranked && i < 10 && t.place != null, mark = if (!marks) null else logo ?: ASK) }
+    "soon" -> items.map { Item.Poster(it, label = dateText(it.date) ?: "בקרוב") }
+    else -> items.mapIndexed { i, t -> Item.Poster(t, ranked && i < 10 && t.place != null) }
 }, logo)
 
 private fun same(a: Any, b: Any) = a == b
@@ -207,14 +204,12 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             background = GradientDrawable().apply { setColor(Color.rgb(209, 33, 43)); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         }
         val eye = c.eyeBadge()
-        val mark = ImageView(c).apply { roundCorners(dp(6)); visibility = View.GONE }
         private val later = Runnable { ask() }
         init {
             picture.background = null
             card.foreground = c.ring(9); card.addView(name, FrameLayout.LayoutParams(MATCH, MATCH)); card.addView(picture, FrameLayout.LayoutParams(MATCH, MATCH))
             card.addView(label, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
             card.addView(eye, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.TOP or Gravity.END).apply { setMargins(c.dp(6), c.dp(6), c.dp(6), 0) })
-            card.addView(mark, FrameLayout.LayoutParams(c.dp(24), c.dp(24), Gravity.TOP or Gravity.START).apply { setMargins(c.dp(6), c.dp(6), c.dp(6), 0) })
             if (!ranked) card.layoutParams = ViewGroup.LayoutParams(c.dp(116), c.dp(174))
             else (itemView as FrameLayout).apply {
                 clipChildren = false
@@ -231,10 +226,9 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             picture.show(Tmdb.image(i.title.poster, "w342"))
             eye.visibility = if (i.seen) View.VISIBLE else View.GONE
             label.visibility = if (i.label == null) View.GONE else View.VISIBLE; label.text = i.label ?: ""
-            stamp(i.mark?.takeIf { it != ASK })
             itemView.removeCallbacks(later)
             // A quick walk along the shelves asks about nothing on the way.
-            if (i.ranked || i.mark == ASK) { if (Novelty.known(i.title) != null) ask() else itemView.postDelayed(later, 350) }
+            if (i.ranked) { if (Novelty.known(i.title) != null) ask() else itemView.postDelayed(later, 350) }
             number?.let { n ->
                 n.number = i.title.place ?: 0
                 // The same share of every number is behind its poster, so a narrow 1 is tucked in like a wide 3.
@@ -242,13 +236,11 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
                 itemView.layoutParams = itemView.layoutParams.apply { width = itemView.dp(116) + n.wide - behind }
             }
         }
-        private fun stamp(path: String?) { mark.visibility = if (path == null) View.GONE else View.VISIBLE; mark.show(Tmdb.image(path, "w92")) }
         private fun ask() {
             val i = itemView.getTag(R.id.item) as? Item.Poster ?: return
             Novelty.look(i.title) { n ->
                 if ((itemView.getTag(R.id.item) as? Item)?.id != i.id) return@look
                 if (i.ranked && n.label.isNotEmpty()) { label.text = n.label; label.visibility = View.VISIBLE }
-                if (i.mark == ASK && n.mark != null) stamp(n.mark)
             }
         }
     }

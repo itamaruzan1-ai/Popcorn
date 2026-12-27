@@ -145,7 +145,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
 
     private fun build() {
         if (rails.isEmpty()) return
-        val rows = arrayListOf<Row>(rails.first().row(true))
+        val rows = arrayListOf<Row>(rails.first().row())
         rows += Row.Shelf("hubs", "שירותי הסטרימינג", Catalog.hubs.map { Item.Tile("hub:${it.id}", ltr(it.title), it.tint, logos[it.id], true) })
         // Nuvio doesn't tell how far you got, so this is what was opened last and isn't marked as seen.
         val recent = Store.recents().filter { it.title.kind == kind && !(kind.movies && Store.isSeen(it.title)) }.take(20)
@@ -153,9 +153,9 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
             Item.Wide(it.title, if (it.season > 0) "עונה ${it.season} · פרק ${it.episode}" else listOfNotNull(it.title.year?.toString(), it.title.genreLine().ifEmpty { null }).joinToString(" · "))
         })
         val mine = Store.wanted().filter { it.kind == kind }
-        if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it, mark = ASK) })
+        if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it) })
         rows += Row.Shelf("filters", "לפי ז׳אנר", Filter.entries.map { Item.Cover("filter:${it.name}", it.title, it.icon, it.tint, covers[kind]?.get(it.name)) })
-        val rest = rails.drop(1).map { it.row(true) }
+        val rest = rails.drop(1).map { it.row() }
         rows += rest.take(6)
         val seen = Store.allSeen().filter { it.kind == kind }.take(20)
         if (seen.isNotEmpty()) rows += Row.Shelf("watched", "נצפו לאחרונה", seen.map { Item.Poster(it) })

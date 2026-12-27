@@ -27,27 +27,46 @@ object Discovery {
 
     suspend fun hot(k: Kind) = Tmdb.list("/trending/${k.tmdb}/day", k).take(10)
 
-    /** The icon of the service that has the title, from the details of it. */
-    suspend fun mark(d: JSONObject, k: Kind): String? {
-        val on = d.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject("US")?.optJSONArray("flatrate")?.objects() ?: return null
-        for (p in on) {
-            val id = Catalog.services.entries.firstOrNull { (_, s) -> p.optInt("provider_id") in s.ids || p.optString("provider_name").lowercase() in s.names }?.key ?: continue
-            return lookup(id, k).second
-        }
-        return null
-    }
-
     /** "מקום 1 ב-Apple TV", out of the published rankings that are here anyway. */
     fun rank(t: Title): String? = Catalog.services.entries.filter { it.value.chart != null }.mapNotNull { (id, s) ->
         Kept.get("chart-$id-${t.kind.id}")?.takeIf { it.first < 96 }?.second?.firstOrNull()?.items?.firstOrNull { it.key == t.key }?.place?.let { it to s.title }
     }.minByOrNull { it.first }?.let { (n, name) -> "מקום $n ב-${ltr(name)}" }
 
-    /** A picture for every category, each from another title. */
-    suspend fun covers(k: Kind): Map<String, String?> = Kept.of("covers-${k.id}", 72.0) {
-        val taken = HashSet<String>()
-        Filter.entries.toList().pmap { f -> f to Tmdb.discover(k, f.query(k)).filter { it.backdrop != null } }
-            .mapNotNull { (f, l) -> (l.firstOrNull { it.key !in taken } ?: l.firstOrNull())?.let { taken += it.key; Rail(f.name, "", listOf(it)) } }
-    }.associate { it.id to it.items.firstOrNull()?.backdrop }
+    /** Films on their way to be watched at home. `date` is the day they come to streaming; empty while nobody announced one. */
+    private suspend fun soonAtHome(): List<Title> {
+        val cinema = "primary_release_date.gte=${day(-75)}&primary_release_date.lte=${day(210)}&sort_by=popularity.desc"
+        val all = (Tmdb.discover(Kind.MOVIE, "region=US&with_release_type=4&release_date.gte=${day(1)}&release_date.lte=${day(210)}&sort_by=popularity.desc") + Tmdb.two(Kind.MOVIE, cinema)).distinctBy { it.key }
+        val found = all.pmap { t ->
+            val home = Tmdb.get("/movie/${t.tmdb}/release_dates")?.let { Novelty.atHome(it) }
+            if (home == null || home.first) null else t.copy(date = home.second?.takeIf { it > day(0) } ?: "")
+        }.filterNotNull()
+        // The known days first, the nearest at the head; the rest by how much they are waited for.
+        val (dated, open) = found.partition { !it.date.isNullOrEmpty() }
+        return dated.sortedBy { it.date }.take(10) + open.sortedByDescending { it.popularity }
+    }
+
+    /** Pictures of what everyone here knows, chosen by eye: one a day. The same as in the phone's app. */
+    private val israeliMovies = listOf("jgPHXzduoImfEH46FbA8o8eMhgn", "A7lbu014Gfr5dhohXP79fg72VkO", "3mWDbDn7piiznyEDysEHMGeJldI", "q9G07ETgacNNqAxhIZd2mOrSIVY", "mxLZTWgtWUJOOqD5Bl1if0fYzbE", "uReg8iPOz9vsrrivMyfg4l39XDv", "r8jNJK3Mlynm4ZWTguBV0K4fYbS", "mxoIEbBkgD1Yj8qtrBnz6KFG7pO", "t0vHZGOpw4fBDjEn2XAB5BOmjWd", "62nNCrVjDdfa165d2wsyRtmZSBD", "yAogylni6i3hyPz9WAoiRsLBX4b")
+    private val israeliShows = listOf("jrUhKORA13PslES38kJRRncqzlH", "d882Gu6n2x4ev8Lol5AxZIAyx5R", "gtsuOJ4I7wTDWRtWREMUsh110Ne", "nym3HFrdw51bK15s9nlok6jcfts", "nM641NJZ7YgkCT6DVKVFtIW7lJS", "ytMgwa4V1V8ZRiOsFrRkC6JlM5W", "31t4qorqqQpK0UHOzf8U5peKO2", "eM3ZFstMzcPlPB5XmfwA6uiyz3R", "En1zQixogmYMddvVXYOYzK8O2a", "tLJF4f0IMwNg8Sco3R09ZIp4IfD", "sUNpCHFbaJJMMoN4W2OiPmWU6ND", "bWE79H1GcFDCntBw9kVXZQr7nim", "h2OgqsBiqmt0rBpLghvAqhgvP43", "9amwFSnrjbRL5IOGt2xZG6F5jx0")
+
+    /** A picture for every category, each from another title, known ones only, and others tomorrow. */
+    suspend fun covers(k: Kind): Map<String, String?> {
+        val known = Kept.of("covers2-${k.id}", 72.0) {
+            Filter.entries.filter { it != Filter.israeli }.pmap { f ->
+                val all = Tmdb.discover(k, f.query(k)).filter { it.backdrop != null }
+                val good = if (f == Filter.fresh) all else all.filter { it.votes >= (if (k.movies) 1500 else 400) && (it.language == "en" || f == Filter.anime || f == Filter.dubbed) }
+                Rail(f.name, "", (if (good.size >= 3) good else all).take(12))
+            }.filter { it.items.isNotEmpty() }
+        }
+        if (known.isEmpty()) return emptyMap()
+        val number = LocalDate.now().toEpochDay().toInt(); val taken = HashSet<String>()
+        val israeli = if (k.movies) israeliMovies else israeliShows
+        return known.associate { r ->
+            val first = number % r.items.size; val turned = r.items.drop(first) + r.items.take(first)
+            val t = turned.firstOrNull { it.key !in taken } ?: turned.first(); taken += t.key
+            r.id to t.backdrop
+        } + (Filter.israeli.name to "/${israeli[number % israeli.size]}.jpg")
+    }
 
     // MARK: rankings
 
@@ -118,7 +137,7 @@ object Discovery {
         plans += Plan("fresh", "fresh", if (k.movies) "חדשים" else "סדרות חדשות", Filter.fresh.query(k))
         plans += if (k.movies) Plan("athome", "athome", "חדשים לצפייה בבית", "region=US&with_release_type=4&release_date.gte=${day(-75)}&release_date.lte=${day(0)}&vote_count.gte=20&sort_by=popularity.desc")
             else Plan("athome", "athome", "פרקים חדשים השבוע", "air_date.gte=${day(-7)}&air_date.lte=${day(0)}&without_genres=10763,10764,10766,10767&vote_count.gte=40&sort_by=popularity.desc")
-        plans += Plan("soon", "soon", "בקרוב", (if (k.movies) "primary_release_date" else "first_air_date").let { "$it.gte=${day(1)}&$it.lte=${day(210)}&sort_by=popularity.desc" })
+        plans += Plan("soon", "soon", "בקרוב", if (k.movies) "" else "first_air_date.gte=${day(1)}&first_air_date.lte=${day(210)}&sort_by=popularity.desc")
         plans += Plan("best", "best", "הטובים בכל הזמנים", "sort_by=vote_average.desc&vote_count.gte=${if (k.movies) 8000 else 2500}")
         plans += Plan("gems", "gems", "פנינים נסתרות", if (k.movies) "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6" else "sort_by=vote_average.desc&vote_count.gte=120&vote_count.lte=600&vote_average.gte=8")
         for (id in Catalog.services.keys) lookup(id, k).let { (q, logo) -> plans += Plan(id, id, Catalog.services[id]!!.title, q, logo) }
@@ -136,6 +155,7 @@ object Discovery {
                 "top10" -> netflixIsrael(k) to emptyList()
                 "buzz" -> Israel.buzz() to emptyList()
                 "he" -> Israel.titles(k) to emptyList()
+                "soon" -> (if (k.movies) soonAtHome() else Tmdb.two(k, plan.query)) to emptyList()
                 in Catalog.services -> {
                     val chart = if (plan.id == "netflix") emptyList() else official(plan.id, k)
                     (if (chart.size >= 5) chart else hotNow(plan.id, plan.query, k)) to Tmdb.discover(k, plan.query + "&sort_by=popularity.desc&vote_count.gte=20")
@@ -156,7 +176,7 @@ object Discovery {
                 rails += Rail(plan.id, title, items + rest, plan.logo, plan.shelf, true)
             } else {
                 val world = plan.shelf == "wish" || plan.shelf == "moods"
-                val left = items.distinctBy { it.key }.filter { (plan.id != "soon" || (it.date ?: "") > day(0) && readable(it)) && (plan.id != "athome" || it.backdrop != null && readable(it) && (!k.movies || (it.date ?: "") > day(-500))) && !(world && it.israeli) && it.key !in skip && it.key !in used }.take(18)
+                val left = items.distinctBy { it.key }.filter { (plan.id != "soon" || (k.movies || (it.date ?: "") > day(0)) && readable(it)) && (plan.id != "athome" || it.backdrop != null && readable(it) && (!k.movies || (it.date ?: "") > day(-500))) && !(world && it.israeli) && it.key !in skip && it.key !in used }.take(18)
                 if (left.size < 4) continue
                 used += left.map { it.key }
                 rails += Rail(plan.id, plan.title, left, shelf = plan.shelf)
