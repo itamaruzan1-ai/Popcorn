@@ -33,6 +33,8 @@ private val genreNames = mapOf(35 to "קומדיה", 28 to "אקשן", 53 to "מ
 fun Title.facts(vararg more: String?) = (listOf(if (rating > 0 && votes > 10) "★ %.1f".format(java.util.Locale.US, rating) else null, year?.toString()) + more +
     Taste.common(genres).distinct().mapNotNull { genreNames[it] }.take(3)).filterNotNull().joinToString("  ·  ")
 
+fun Title.genreLine() = Taste.common(genres).distinct().mapNotNull { genreNames[it] }.take(3).joinToString(" · ")
+
 /** A grid of posters, or shelves, with a word in the middle while there is nothing. */
 class Waiting(a: MainActivity) : LinearLayout(a) {
     private val text = a.label(17f, DIM, R.font.rubik_medium, 3).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; gravity = Gravity.CENTER }
@@ -57,9 +59,11 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
     private var kind = Kind.MOVIE
     private var rails: List<Rail> = emptyList()
     private var logos: Map<String, String?> = emptyMap()
+    private var covers: Map<Kind, Map<String, String?>> = emptyMap()
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
     private val backdrop = Backdrop(a, "w1280")
+    private val above = a.label(13f, CREAM, R.font.rubik_bold).apply { visibility = View.GONE }
     private val name = a.label(34f, CREAM, R.font.rubik_black)
     private val meta = a.label(14f, CORN, R.font.rubik_medium)
     private val story = a.label(14f, DIM, lines = 3).apply { setLineSpacing(0f, 1.12f) }
@@ -73,7 +77,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         addView(View(a).apply { background = Glow(null, 0.8f) }, FrameLayout.LayoutParams(MATCH, MATCH))
         addView(LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; setPaddingRelative(dp(48), dp(74), 0, 0)
-            addView(name, LinearLayout.LayoutParams(dp(520), WRAP)); addView(meta, LinearLayout.LayoutParams(dp(520), WRAP).apply { topMargin = dp(4) })
+            addView(above, LinearLayout.LayoutParams(dp(520), WRAP)); addView(name, LinearLayout.LayoutParams(dp(520), WRAP)); addView(meta, LinearLayout.LayoutParams(dp(520), WRAP).apply { topMargin = dp(4) })
             addView(story, LinearLayout.LayoutParams(dp(470), WRAP).apply { topMargin = dp(6) })
         }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(224) })
@@ -127,6 +131,10 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
                         }
                         waiting.gone(); build()
                         if (fresh) lookLogos()
+                        if (covers[k] == null) scope.launch {
+                            val found = withContext(Dispatchers.IO) { Discovery.covers(k) }
+                            if (found.isNotEmpty()) { covers = covers + (k to found); if (k == kind) build() }
+                        }
                         if (a.top === this@HomeScreen && (fresh || a.currentFocus == null)) grid.requestFocus()
                         if (fresh) list.first().items.firstOrNull()?.let(::hero)
                     }
@@ -137,31 +145,44 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
 
     private fun build() {
         if (rails.isEmpty()) return
-        val rows = arrayListOf<Row>(rails.first().row())
+        val rows = arrayListOf<Row>(rails.first().row(true))
         rows += Row.Shelf("hubs", "שירותי הסטרימינג", Catalog.hubs.map { Item.Tile("hub:${it.id}", ltr(it.title), it.tint, logos[it.id], true) })
-        val recent = Store.recents().map { it.title }.filter { it.kind == kind }.take(20)
-        if (recent.isNotEmpty()) rows += Row.Shelf("recent", "פתחת לאחרונה", recent.map { Item.Poster(it) })
+        // Nuvio doesn't tell how far you got, so this is what was opened last and isn't marked as seen.
+        val recent = Store.recents().filter { it.title.kind == kind && !(kind.movies && Store.isSeen(it.title)) }.take(20)
+        if (recent.isNotEmpty()) rows += Row.Shelf("recent", "המשך צפייה", recent.map {
+            Item.Wide(it.title, if (it.season > 0) "עונה ${it.season} · פרק ${it.episode}" else listOfNotNull(it.title.year?.toString(), it.title.genreLine().ifEmpty { null }).joinToString(" · "))
+        })
         val mine = Store.wanted().filter { it.kind == kind }
-        if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it) })
-        rows += Row.Shelf("filters", "קטגוריות", Filter.entries.map { Item.Chip("filter:${it.name}", it.title, icon = it.icon) })
-        rows += rails.drop(1).map { it.row() }
+        if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it, mark = ASK) })
+        rows += Row.Shelf("filters", "לפי ז׳אנר", Filter.entries.map { Item.Cover("filter:${it.name}", it.title, it.icon, it.tint, covers[kind]?.get(it.name)) })
+        val rest = rails.drop(1).map { it.row(true) }
+        rows += rest.take(6)
+        val seen = Store.allSeen().filter { it.kind == kind }.take(20)
+        if (seen.isNotEmpty()) rows += Row.Shelf("watched", "נצפו לאחרונה", seen.map { Item.Poster(it) })
+        rows += rest.drop(6)
         adapter.submit(rows)
     }
 
     private fun hero(t: Title) {
         name.text = sided(t.name); meta.text = t.facts(t.reason); story.text = t.overview
         backdrop.show(t.backdrop)
+        front = t; say("")
+        Novelty.look(t) { if (front === t) say(it.line) }
     }
+    private var front: Title? = null
+    private fun say(line: String) { above.text = line; above.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE; story.maxLines = if (line.isEmpty()) 3 else 2 }
 
     override fun focus(item: Item) {
         look?.cancel()
         // A quick walk along the shelf doesn't load every picture on the way.
-        if (item is Item.Poster) look = scope.launch { delay(180); hero(item.title) }
+        val t = item.title() ?: return
+        look = scope.launch { delay(180); hero(t) }
     }
-    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) else click(item) }
+    override fun hold(item: Item) { item.title()?.let(::quickPlay) ?: click(item) }
     override fun click(item: Item) {
         when {
             item is Item.Poster -> title(item.title)
+            item is Item.Wide -> title(item.title)
             item.id.startsWith("hub:") -> a.openHub(Catalog.hub(item.id.drop(4)), kind)
             item.id == "filter:israeli" -> a.push(ShelvesScreen(a, "ישראלי", kind))
             item.id.startsWith("filter:") -> a.push(CategoryScreen(a, Filter.valueOf(item.id.drop(7)), kind))
@@ -392,6 +413,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
     private val grid = rowsView(a, adapter)
     private val backdrop = Backdrop(a, "w1280")
     private val logo = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_END; visibility = View.GONE }
+    private val above = a.label(14f, CREAM, R.font.rubik_bold).apply { visibility = View.GONE }
     private val name = a.label(40f, CREAM, R.font.rubik_black, 2).apply { text = sided(t.name) }
     private val meta = a.label(15f, CORN, R.font.rubik_medium).apply { text = t.facts() }
     private val story = a.label(15f, CREAM, lines = 5).apply { setLineSpacing(0f, 1.15f); text = t.overview; alpha = 0.88f }
@@ -416,7 +438,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
     private val head = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(56), dp(48), dp(14)); minimumHeight = dp(380); gravity = Gravity.BOTTOM
         layoutParams = FrameLayout.LayoutParams(MATCH, WRAP)
-        addView(logo, LinearLayout.LayoutParams(dp(340), dp(110))); addView(name, LinearLayout.LayoutParams(dp(560), WRAP))
+        addView(above, LinearLayout.LayoutParams(dp(560), WRAP).apply { bottomMargin = dp(6) }); addView(logo, LinearLayout.LayoutParams(dp(340), dp(110))); addView(name, LinearLayout.LayoutParams(dp(560), WRAP))
         addView(meta, LinearLayout.LayoutParams(dp(640), WRAP).apply { topMargin = dp(12) }); addView(story, LinearLayout.LayoutParams(dp(540), WRAP).apply { topMargin = dp(8) })
         addView(LinearLayout(a).apply {
             clipChildren = false
@@ -442,6 +464,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             override fun onChildViewHolderSelected(p: RecyclerView, v: RecyclerView.ViewHolder?, position: Int, sub: Int) { backdrop.animate().alpha(if (position > 0) 0.3f else 1f).setDuration(250).start() }
         })
         grid.post { play.requestFocus() }
+        Novelty.look(t) { if (it.line.isNotEmpty()) { above.text = it.line; above.visibility = View.VISIBLE } }
         scope.launch {
             val d = ready.await() ?: return@launch
             details = d

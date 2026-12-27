@@ -27,12 +27,34 @@ object Discovery {
 
     suspend fun hot(k: Kind) = Tmdb.list("/trending/${k.tmdb}/day", k).take(10)
 
+    /** The icon of the service that has the title, from the details of it. */
+    suspend fun mark(d: JSONObject, k: Kind): String? {
+        val on = d.optJSONObject("watch/providers")?.optJSONObject("results")?.optJSONObject("US")?.optJSONArray("flatrate")?.objects() ?: return null
+        for (p in on) {
+            val id = Catalog.services.entries.firstOrNull { (_, s) -> p.optInt("provider_id") in s.ids || p.optString("provider_name").lowercase() in s.names }?.key ?: continue
+            return lookup(id, k).second
+        }
+        return null
+    }
+
+    /** "מקום 1 ב-Apple TV", out of the published rankings that are here anyway. */
+    fun rank(t: Title): String? = Catalog.services.entries.filter { it.value.chart != null }.mapNotNull { (id, s) ->
+        Kept.get("chart-$id-${t.kind.id}")?.takeIf { it.first < 96 }?.second?.firstOrNull()?.items?.firstOrNull { it.key == t.key }?.place?.let { it to s.title }
+    }.minByOrNull { it.first }?.let { (n, name) -> "מקום $n ב-${ltr(name)}" }
+
+    /** A picture for every category, each from another title. */
+    suspend fun covers(k: Kind): Map<String, String?> = Kept.of("covers-${k.id}", 72.0) {
+        val taken = HashSet<String>()
+        Filter.entries.toList().pmap { f -> f to Tmdb.discover(k, f.query(k)).filter { it.backdrop != null } }
+            .mapNotNull { (f, l) -> (l.firstOrNull { it.key !in taken } ?: l.firstOrNull())?.let { taken += it.key; Rail(f.name, "", listOf(it)) } }
+    }.associate { it.id to it.items.firstOrNull()?.backdrop }
+
     // MARK: rankings
 
-    /** The top ten a service publishes itself. The free key allows 1,000 questions a month, so once a day each. */
+    /** The top ten a service publishes itself. The free key allows 1,000 questions a month, and three apps share it, so once in two days each. */
     private suspend fun official(id: String, k: Kind): List<Title> {
         val (service, country) = Catalog.services[id]?.chart ?: return emptyList()
-        val rails = Kept.of("chart-$id-${k.id}", 24.0) {
+        val rails = Kept.of("chart-$id-${k.id}", 47.0) {
             val body = Net.text("https://api.movieofthenight.com/v4/shows/top?country=$country&service=$service&show_type=${if (k.movies) "movie" else "series"}", mapOf("X-API-Key" to BuildConfig.CHARTS_KEY), keep = 20)
                 ?: return@of emptyList()
             val list = runCatching { if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body).getJSONArray("shows") }.getOrNull()?.objects() ?: return@of emptyList()
@@ -91,6 +113,9 @@ object Discovery {
         if (k.movies) plans += Plan("buzz", "buzz", "מדוברים בישראל עכשיו", "")
         plans += Plan("he", "he", "ישראלי", "")
         plans += Plan("fresh", "fresh", if (k.movies) "חדשים" else "סדרות חדשות", Filter.fresh.query(k))
+        plans += if (k.movies) Plan("athome", "athome", "חדשים לצפייה בבית", "region=US&with_release_type=4&release_date.gte=${day(-75)}&release_date.lte=${day(0)}&vote_count.gte=20&sort_by=popularity.desc")
+            else Plan("athome", "athome", "פרקים חדשים השבוע", "air_date.gte=${day(-7)}&air_date.lte=${day(0)}&without_genres=10763,10764,10766,10767&vote_count.gte=40&sort_by=popularity.desc")
+        plans += Plan("soon", "soon", "בקרוב", (if (k.movies) "primary_release_date" else "first_air_date").let { "$it.gte=${day(1)}&$it.lte=${day(210)}&sort_by=popularity.desc" })
         plans += Plan("best", "best", "הטובים בכל הזמנים", "sort_by=vote_average.desc&vote_count.gte=${if (k.movies) 8000 else 2500}")
         plans += Plan("gems", "gems", "פנינים נסתרות", if (k.movies) "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6" else "sort_by=vote_average.desc&vote_count.gte=120&vote_count.lte=600&vote_average.gte=8")
         for (id in Catalog.services.keys) lookup(id, k).let { (q, logo) -> plans += Plan(id, id, Catalog.services[id]!!.title, q, logo) }
@@ -128,7 +153,7 @@ object Discovery {
                 rails += Rail(plan.id, title, items + rest, plan.logo, plan.shelf, true)
             } else {
                 val world = plan.shelf == "wish" || plan.shelf == "moods"
-                val left = items.distinctBy { it.key }.filter { !(world && it.israeli) && it.key !in skip && it.key !in used }.take(18)
+                val left = items.distinctBy { it.key }.filter { (plan.id != "soon" || (it.date ?: "") > day(0)) && (plan.id != "athome" || it.backdrop != null) && !(world && it.israeli) && it.key !in skip && it.key !in used }.take(18)
                 if (left.size < 4) continue
                 used += left.map { it.key }
                 rails += Rail(plan.id, plan.title, left, shelf = plan.shelf)
@@ -182,7 +207,11 @@ object Discovery {
             val chart = if (h.id == "netflix") netflixIsrael(k) else official(h.id, k)
             ten = if (chart.size >= 5) chart else hotNow(h.id, offer, k)
             title = "10 " + (if (k.movies) (if (chart.size >= 5) "הסרטים המובילים" else "הסרטים החמים") else (if (chart.size >= 5) "הסדרות המובילות" else "הסדרות החמות")) + " ב-" + ltr(h.title)
-            plans = h.shelves(k)
+            // As in the services' own apps: what is new there, then what is best there, and the rest after them.
+            plans = h.shelves(k).filter { it.isNew }.map { if (it.title in listOf("חדשים", "חדשות")) Shelf("${it.title} ב-${ltr(h.title)}", it.source, it.kind) else it } +
+                Shelf(if (k.movies) "סרטים מעולים ב-${ltr(h.title)}" else "סדרות מעולות ב-${ltr(h.title)}",
+                    JSONObject().put("service", "sort_by=vote_average.desc&vote_count.gte=${if (k.movies) 1500 else 400}"), null) +
+                h.shelves(k).filter { !it.isNew }
         }
         val got = plans.pmap { load(it.source, offer, it.kind ?: k) }
         val out = arrayListOf<Rail>()

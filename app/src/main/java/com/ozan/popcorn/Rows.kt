@@ -17,15 +17,29 @@ import androidx.leanback.widget.OnChildViewHolderSelectedListener
 import androidx.leanback.widget.VerticalGridView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One thing in a shelf. */
 sealed interface Item {
     val id: String
-    data class Poster(val title: Title, val ranked: Boolean = false, val seen: Boolean = title.kind.movies && Store.isSeen(title)) : Item { override val id get() = title.key }
+    data class Poster(val title: Title, val ranked: Boolean = false, val seen: Boolean = title.kind.movies && Store.isSeen(title),
+                      /** The icon of its service; ASK looks it up. */ val mark: String? = null, val label: String? = null) : Item { override val id get() = title.key }
     data class Tile(override val id: String, val name: String, val tint: Int, val logo: String?, val square: Boolean, val white: Boolean = false) : Item
     data class Chip(override val id: String, val text: String, val on: Boolean = false, val icon: Int? = null) : Item
+    /** A wide picture: `big` has the logo on it, the small one its name under it. */
+    data class Wide(val title: Title, val line: String, val big: Boolean = false) : Item { override val id get() = title.key }
+    /** A category with a picture out of it. */
+    data class Cover(override val id: String, val text: String, val icon: Int, val tint: Int, val picture: String?) : Item
     data class Part(val episode: Episode, val last: Boolean, val seen: Boolean) : Item { override val id get() = "${episode.season}:${episode.number}" }
 }
+
+fun Item.title(): Title? = when (this) { is Item.Poster -> title; is Item.Wide -> title; else -> null }
 
 sealed interface Row {
     val id: String
@@ -33,7 +47,14 @@ sealed interface Row {
     class Custom(override val id: String, val view: View) : Row
 }
 
-fun Rail.row() = Row.Shelf(id, title, items.mapIndexed { i, t -> Item.Poster(t, ranked && i < 10 && t.place != null) }, logo)
+const val ASK = "?"
+
+/** `marks`: the posters carry the icon of their service. In a shelf of one service all of them are from there. */
+fun Rail.row(marks: Boolean = false) = Row.Shelf(id, title, when (shelf) {
+    "athome" -> items.map { Item.Wide(it, it.genreLine(), true) }
+    "soon" -> items.map { Item.Poster(it, label = dateText(it.date)) }
+    else -> items.mapIndexed { i, t -> Item.Poster(t, ranked && i < 10 && t.place != null, mark = if (!marks) null else logo ?: ASK) }
+}, logo)
 
 private fun same(a: Any, b: Any) = a == b
 private class Diff<T : Any>(val a: List<T>, val b: List<T>, val id: (T) -> String) : DiffUtil.Callback() {
@@ -123,7 +144,7 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
         fun bind(r: Row.Shelf) {
             live += this
             // Every shelf is exactly as tall as what stands in it.
-            val tall = itemView.dp(when (val i = r.items.firstOrNull()) { is Item.Chip -> 38; is Item.Tile -> if (i.square) 74 else 84; is Item.Part -> 172; else -> 174 })
+            val tall = itemView.dp(when (val i = r.items.firstOrNull()) { is Item.Chip -> 38; is Item.Tile -> if (i.square) 74 else 84; is Item.Part -> 172; is Item.Cover -> 92; is Item.Wide -> if (i.big) 164 else 168; else -> 174 })
             grid.setRowHeight(tall)
             grid.layoutParams = grid.layoutParams.apply { height = tall + grid.paddingTop + grid.paddingBottom }
             grid.horizontalSpacing = itemView.dp(if ((r.items.firstOrNull() as? Item.Poster)?.ranked == true) 9 else 14)
@@ -139,19 +160,20 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
 }
 
 class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     var items: List<Item> = emptyList(); private set
 
     /** Looks again at what was marked meanwhile. */
-    fun refresh() = submit(items.map { if (it is Item.Poster) Item.Poster(it.title, it.ranked) else it })
+    fun refresh() = submit(items.map { if (it is Item.Poster) it.copy(seen = it.title.kind.movies && Store.isSeen(it.title)) else it })
     fun reset(new: List<Item>) { items = new; notifyDataSetChanged() }
     fun submit(new: List<Item>) { val d = DiffUtil.calculateDiff(Diff(items, new) { it.id }, false); items = new; d.dispatchUpdatesTo(this) }
 
     override fun getItemCount() = items.size
-    override fun getItemViewType(p: Int) = when (val i = items[p]) { is Item.Poster -> if (i.ranked) 1 else 0; is Item.Tile -> if (i.square) 3 else 2; is Item.Chip -> 4; is Item.Part -> 5 }
+    override fun getItemViewType(p: Int) = when (val i = items[p]) { is Item.Poster -> if (i.ranked) 1 else 0; is Item.Tile -> if (i.square) 3 else 2; is Item.Chip -> 4; is Item.Part -> 5; is Item.Wide -> if (i.big) 7 else 6; is Item.Cover -> 8 }
 
     override fun onCreateViewHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder {
         val c = parent.context
-        return when (type) { 0 -> PosterHolder(c, false); 1 -> PosterHolder(c, true); 2 -> TileHolder(c, false); 3 -> TileHolder(c, true); 4 -> ChipHolder(c); else -> PartHolder(c) }
+        return when (type) { 0 -> PosterHolder(c, false); 1 -> PosterHolder(c, true); 2 -> TileHolder(c, false); 3 -> TileHolder(c, true); 4 -> ChipHolder(c); 6 -> WideHolder(c, false); 7 -> WideHolder(c, true); 8 -> CoverHolder(c); else -> PartHolder(c) }
     }
 
     // The shelves share their cards, so a card may have been made by another shelf's adapter: it carries its own item.
@@ -162,6 +184,8 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             is Item.Tile -> (h as TileHolder).bind(i)
             is Item.Chip -> (h as ChipHolder).bind(i)
             is Item.Part -> (h as PartHolder).bind(i)
+            is Item.Wide -> (h as WideHolder).bind(i)
+            is Item.Cover -> (h as CoverHolder).bind(i)
         }
     }
 
@@ -183,11 +207,14 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             background = GradientDrawable().apply { setColor(Color.rgb(209, 33, 43)); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         }
         val eye = c.eyeBadge()
+        val mark = ImageView(c).apply { roundCorners(dp(6)); visibility = View.GONE }
+        private val later = Runnable { ask() }
         init {
             picture.background = null
             card.foreground = c.ring(9); card.addView(name, FrameLayout.LayoutParams(MATCH, MATCH)); card.addView(picture, FrameLayout.LayoutParams(MATCH, MATCH))
             card.addView(label, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
             card.addView(eye, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.TOP or Gravity.END).apply { setMargins(c.dp(6), c.dp(6), c.dp(6), 0) })
+            card.addView(mark, FrameLayout.LayoutParams(c.dp(24), c.dp(24), Gravity.TOP or Gravity.START).apply { setMargins(c.dp(6), c.dp(6), c.dp(6), 0) })
             if (!ranked) card.layoutParams = ViewGroup.LayoutParams(c.dp(116), c.dp(174))
             else (itemView as FrameLayout).apply {
                 clipChildren = false
@@ -203,13 +230,25 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             card.background = rounded(CARD, card.dp(9).toFloat())
             picture.show(Tmdb.image(i.title.poster, "w342"))
             eye.visibility = if (i.seen) View.VISIBLE else View.GONE
-            label.visibility = View.GONE
+            label.visibility = if (i.label == null) View.GONE else View.VISIBLE; label.text = i.label ?: ""
+            stamp(i.mark?.takeIf { it != ASK })
+            itemView.removeCallbacks(later)
+            // A quick walk along the shelves asks about nothing on the way.
+            if (i.ranked || i.mark == ASK) { if (Novelty.known(i.title) != null) ask() else itemView.postDelayed(later, 350) }
             number?.let { n ->
                 n.number = i.title.place ?: 0
                 // The same share of every number is behind its poster, so a narrow 1 is tucked in like a wide 3.
                 val behind = minOf((n.wide * 0.38f).toInt(), itemView.dp(36))
                 itemView.layoutParams = itemView.layoutParams.apply { width = itemView.dp(116) + n.wide - behind }
-                Novelty.look(i.title) { text -> if ((itemView.getTag(R.id.item) as? Item)?.id == i.id && text.isNotEmpty()) { label.text = text; label.visibility = View.VISIBLE } }
+            }
+        }
+        private fun stamp(path: String?) { mark.visibility = if (path == null) View.GONE else View.VISIBLE; mark.show(Tmdb.image(path, "w92")) }
+        private fun ask() {
+            val i = itemView.getTag(R.id.item) as? Item.Poster ?: return
+            Novelty.look(i.title) { n ->
+                if ((itemView.getTag(R.id.item) as? Item)?.id != i.id) return@look
+                if (i.ranked && n.label.isNotEmpty()) { label.text = n.label; label.visibility = View.VISIBLE }
+                if (i.mark == ASK && n.mark != null) stamp(n.mark)
             }
         }
     }
@@ -244,6 +283,61 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
     private inner class ChipHolder(c: Context) : RecyclerView.ViewHolder(c.pill("") {}) {
         init { itemView.layoutParams = ViewGroup.LayoutParams(WRAP, itemView.dp(38)); wire(itemView, 1.06f) }
         fun bind(i: Item.Chip) { (itemView as TextView).let { it.text = i.text; it.icon(i.icon); it.isSelected = i.on } }
+    }
+
+    private inner class WideHolder(c: Context, val big: Boolean) : RecyclerView.ViewHolder(LinearLayout(c)) {
+        val picture = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(dp(11)) }
+        val logo = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_END }
+        val name = c.label(if (big) 18f else 14f, CREAM, if (big) R.font.rubik_bold else R.font.rubik_medium)
+        val more = c.label(12f, if (big) CREAM else DIM)
+        val card = FrameLayout(c).apply { background = rounded(CARD, dp(11).toFloat()); foreground = c.ring(11); addView(picture, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        private var finding: Job? = null
+        init {
+            (itemView as LinearLayout).apply {
+                orientation = LinearLayout.VERTICAL; clipChildren = false; layoutParams = ViewGroup.LayoutParams(dp(if (big) 292 else 216), WRAP)
+                addView(card, LinearLayout.LayoutParams(MATCH, dp(if (big) 164 else 122)))
+                if (big) {
+                    card.addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE612021E.toInt(), 0x0012021E)).apply { cornerRadius = dp(11).toFloat() } },
+                        FrameLayout.LayoutParams(MATCH, dp(104), Gravity.BOTTOM))
+                    card.addView(LinearLayout(c).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; setPadding(dp(14), 0, dp(14), dp(11))
+                        addView(logo, LinearLayout.LayoutParams(dp(150), dp(52))); addView(name, LinearLayout.LayoutParams(MATCH, WRAP)); addView(more, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(5) })
+                    }, FrameLayout.LayoutParams(MATCH, MATCH))
+                } else { addView(name, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(9) }); addView(more, LinearLayout.LayoutParams(MATCH, WRAP)) }
+            }
+            wire(card, if (big) 1.04f else 1.05f)
+        }
+        fun bind(i: Item.Wide) {
+            card.contentDescription = i.title.name
+            name.text = sided(i.title.name); more.text = i.line; name.visibility = View.VISIBLE
+            picture.show(Tmdb.image(i.title.backdrop ?: i.title.poster, if (big) "w780" else "w300"))
+            finding?.cancel(); logo.visibility = View.GONE; logo.show(null)
+            if (big) finding = scope.launch {
+                val path = withContext(Dispatchers.IO) { Logos.of(i.title) } ?: return@launch
+                logo.visibility = View.VISIBLE
+                logo.load(Tmdb.image(path, "w300")) { listener(onSuccess = { _, _ -> name.visibility = View.GONE }) }
+            }
+        }
+    }
+
+    private inner class CoverHolder(c: Context) : RecyclerView.ViewHolder(FrameLayout(c)) {
+        val picture = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(dp(12)) }
+        val shade = View(c)
+        val name = c.label(17f, Color.WHITE, R.font.rubik_bold)
+        init {
+            (itemView as FrameLayout).apply {
+                foreground = c.ring(12); layoutParams = ViewGroup.LayoutParams(dp(164), dp(92))
+                addView(picture, FrameLayout.LayoutParams(MATCH, MATCH)); addView(shade, FrameLayout.LayoutParams(MATCH, MATCH))
+                addView(name, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(10)) })
+            }
+            wire(itemView, 1.07f)
+        }
+        fun bind(i: Item.Cover) {
+            itemView.background = rounded(i.tint, itemView.dp(12).toFloat()); itemView.contentDescription = i.text
+            shade.background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf((i.tint and 0xFFFFFF) or (0xF2 shl 24), (i.tint and 0xFFFFFF) or (0x59 shl 24))).apply { cornerRadius = itemView.dp(12).toFloat() }
+            name.text = i.text; name.icon(i.icon)
+            picture.show(Tmdb.image(i.picture, "w300"))
+        }
     }
 
     private inner class PartHolder(c: Context) : RecyclerView.ViewHolder(LinearLayout(c)) {

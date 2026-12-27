@@ -14,6 +14,8 @@ data class Title(
     val tmdb: Int, val kind: Kind, val name: String, val year: Int?, val poster: String?, val backdrop: String?,
     val overview: String, val rating: Double, val votes: Int, val popularity: Double, val genres: List<Int>,
     val language: String, val original: String, val israeli: Boolean, val place: Int? = null, val reason: String? = null,
+    /** The first day, "2027-01-06". */
+    val date: String? = null,
 ) {
     val key get() = "${kind.id}:$tmdb"
     /** Pulled toward the average when only a few people voted. */
@@ -21,7 +23,7 @@ data class Title(
 
     fun json(): JSONObject = JSONObject().put("id", tmdb).put("k", kind.id).put("n", name).put("y", year ?: 0).put("p", poster ?: "")
         .put("b", backdrop ?: "").put("o", overview).put("r", rating).put("v", votes).put("pop", popularity).put("g", JSONArray(genres))
-        .put("l", language).put("orig", original).put("il", israeli).put("pl", place ?: 0).put("why", reason ?: "")
+        .put("l", language).put("orig", original).put("il", israeli).put("pl", place ?: 0).put("why", reason ?: "").put("dt", date ?: "")
 
     companion object {
         private val hebrew = Regex("\\p{InHebrew}")
@@ -36,13 +38,14 @@ data class Title(
             val genres = d.optJSONArray("genre_ids")?.ints() ?: d.optJSONArray("genres")?.objects()?.map { it.optInt("id") } ?: emptyList()
             return Title(id, kind, name, (d.text("release_date") ?: d.text("first_air_date"))?.take(4)?.toIntOrNull(), poster, d.text("backdrop_path"),
                 d.text("overview") ?: "", d.optDouble("vote_average", 0.0), d.optInt("vote_count"), d.optDouble("popularity", 0.0), genres, language, original,
-                language == "he" || d.optJSONArray("origin_country")?.strings()?.contains("IL") == true || hebrew.containsMatchIn(original))
+                language == "he" || d.optJSONArray("origin_country")?.strings()?.contains("IL") == true || hebrew.containsMatchIn(original),
+                date = d.text("release_date") ?: d.text("first_air_date"))
         }
 
         fun saved(d: JSONObject) = Title(d.optInt("id"), if (d.optString("k") == "movie") Kind.MOVIE else Kind.SERIES, d.optString("n"),
             d.optInt("y").takeIf { it > 0 }, d.text("p"), d.text("b"), d.optString("o"), d.optDouble("r", 0.0), d.optInt("v"), d.optDouble("pop", 0.0),
             d.optJSONArray("g")?.ints() ?: emptyList(), d.optString("l"), d.optString("orig"), d.optBoolean("il"),
-            d.optInt("pl").takeIf { it > 0 }, d.text("why"))
+            d.optInt("pl").takeIf { it > 0 }, d.text("why"), d.text("dt"))
     }
 }
 

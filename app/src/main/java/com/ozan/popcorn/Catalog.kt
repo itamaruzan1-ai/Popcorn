@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Streaming services, their brands and shelves; data lives in assets/hubs.json. */
-class Shelf(val title: String, val source: JSONObject, val kind: Kind?)
+class Shelf(val title: String, val source: JSONObject, val kind: Kind?) { val isNew get() = source.optString("service") == "@new" }
 class Brand(val id: String, val title: String, private val movies: JSONObject?, private val series: JSONObject?, val logo: List<String>?, val colored: Boolean, val shelves: List<Shelf>) {
     fun source(k: Kind) = if (k.movies) movies else series
 }
@@ -51,7 +51,7 @@ object Catalog {
     const val israeliKnown = "with_origin_country=IL&with_original_language=he&without_genres=10763,10767&sort_by=vote_count.desc&vote_count.gte=4"
     const val israeliHot = "with_origin_country=IL&with_original_language=he&without_genres=10763,10767&sort_by=popularity.desc&vote_count.gte=8"
 
-    val order = listOf("mine", "you", "like", "top10", "buzz", "wish", "moods", "netflix", "apple", "he", "hbo", "fresh", "disney", "mgm",
+    val order = listOf("mine", "you", "like", "athome", "soon", "top10", "buzz", "wish", "moods", "netflix", "apple", "he", "hbo", "fresh", "disney", "mgm",
         "best", "prime", "paramount", "gems", "again", "hulu", "peacock", "genres")
 
     fun wishes(k: Kind) = if (k.movies) listOf(
@@ -90,6 +90,9 @@ enum class Filter(val icon: Int, val title: String) {
     israeli(R.drawable.ic_israeli, "ישראלי"), dubbed(R.drawable.ic_dubbed, "מדובבים"), comedy(R.drawable.ic_comedy, "קומדיה"), horror(R.drawable.ic_horror, "אימה"), action(R.drawable.ic_action, "אקשן"), thriller(R.drawable.ic_thriller, "מתח"),
     crime(R.drawable.ic_crime, "פשע"), romance(R.drawable.ic_romance, "רומנטי"), scifi(R.drawable.ic_scifi, "מדע בדיוני"), animation(R.drawable.ic_animation, "אנימציה"), anime(R.drawable.ic_anime, "אנימה"), family(R.drawable.ic_family, "משפחה"),
     drama(R.drawable.ic_drama, "דרמה"), adventure(R.drawable.ic_adventure, "הרפתקאות"), war(R.drawable.ic_war, "מלחמה"), documentary(R.drawable.ic_documentary, "דוקו"), fresh(R.drawable.ic_fresh, "חדשים"), classic(R.drawable.ic_classic, "קלאסיקות"), short(R.drawable.ic_short, "קצרים");
+
+    /** The color over its picture. */
+    val tint get() = android.graphics.Color.HSVToColor(floatArrayOf((ordinal * 137.5f + 255f) % 360f, 0.62f, 0.34f))
 
     fun query(k: Kind): String {
         val m = k.movies
