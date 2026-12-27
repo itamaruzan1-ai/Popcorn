@@ -63,13 +63,25 @@ object Discovery {
 
     // MARK: the home page
 
+    private val rankings = listOf("top10", "apple", "hbo", "netflix", "disney", "prime", "paramount", "hulu", "mgm")
+
+    /** A shelf of a service, then one of discovery, in turns: two services never stand one after the other. */
+    private fun arranged(l: List<Rail>): List<Rail> {
+        val hot = l.filter { it.shelf == "hot" }
+        val services = ArrayDeque(l.filter { it.shelf in rankings }.sortedBy { rankings.indexOf(it.shelf) })
+        val others = ArrayDeque(l.filter { it.shelf != "hot" && it.shelf !in rankings }.sortedBy { Catalog.order.indexOf(it.shelf) })
+        val out = ArrayList(hot)
+        while (others.isNotEmpty()) { out += others.removeFirst(); services.removeFirstOrNull()?.let { out += it } }
+        return out
+    }
+
     private class Plan(val id: String, val shelf: String, val title: String, val query: String, val logo: String? = null)
 
     /** The common shelves come first and are shown at once; `show` is called again when the personal ones are ready. */
     suspend fun home(k: Kind, show: suspend (List<Rail>) -> Unit) {
         val name = "home-${k.id}"
         val old = Kept.get(name)
-        if (old != null) { show(old.second); if (old.first < 6 && stamps[k] == Store.stamp) return }
+        if (old != null) { show(arranged(old.second)); if (old.first < 6 && stamps[k] == Store.stamp) return }
         val stamp = Store.stamp
         val hot = hot(k); val skip = Taste.hidden(); val used = hot.mapTo(HashSet()) { it.key }
         if (hot.isEmpty() && Tmdb.get("/configuration") == null) { if (old == null) show(emptyList()); return }
@@ -123,7 +135,6 @@ object Discovery {
             }
         }
         if (rails.size < 4) { if (old == null) show(rails); return }
-        fun arranged(l: List<Rail>) = l.sortedBy { if (it.shelf == "hot") -1 else Catalog.order.indexOf(it.shelf) }
         if (old == null) show(arranged(rails))
 
         val liked = Taste.lessons().filter { it.first.kind == k && it.second > 0.2 }

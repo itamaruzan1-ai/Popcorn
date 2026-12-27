@@ -68,6 +68,14 @@ fun Context.pill(text: String, click: (TextView) -> Unit) = label(15f, CREAM, R.
     setOnClickListener { click(this) }
 }
 
+/** A small line icon before the words, in the color of the words. */
+fun TextView.icon(res: Int?) {
+    val d = res?.let { context.getDrawable(it)?.mutate() }?.apply { setBounds(0, 0, dp(18), dp(18)); setTintList(textColors) }
+    setCompoundDrawablesRelative(d, null, null, null)
+    compoundDrawablePadding = dp(8)
+}
+fun Context.pill(text: String, icon: Int, click: (TextView) -> Unit) = pill(text, click).apply { icon(icon) }
+
 fun ImageView.show(url: String?) { if (url == null) { dispose(); setImageDrawable(null) } else load(url) { crossfade(150) } }
 
 /** The picture behind everything. Two layers, so that one fades into the next. */

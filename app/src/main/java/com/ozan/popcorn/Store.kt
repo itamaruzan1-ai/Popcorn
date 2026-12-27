@@ -16,6 +16,9 @@ object Store {
     private lateinit var file: File
     private val votes = LinkedHashMap<String, Entry>()
     private val recent = LinkedHashMap<String, Recent>()
+    /** What you marked as seen: a movie has the part "m", a series "2:5". Unmarking keeps the time, with a minus. */
+    private class Seen(val title: Title, val parts: HashMap<String, Long>)
+    private val seen = LinkedHashMap<String, Seen>()
     @Volatile var stamp = 0; private set
 
     fun init(c: Context) {
@@ -25,11 +28,29 @@ object Store {
             val t = Title.saved(o.getJSONObject("t"))
             votes[t.key] = Entry(t, Vote.entries.firstOrNull { it.name == o.optString("v") }, o.optLong("d"))
         }
+        j.optJSONArray("seen")?.objects()?.forEach { o ->
+            val t = Title.saved(o.getJSONObject("t")); val p = o.getJSONObject("p")
+            seen[t.key] = Seen(t, HashMap<String, Long>().apply { p.keys().forEach { put(it, p.optLong(it)) } })
+        }
         j.optJSONArray("recent")?.objects()?.forEach { o ->
             val t = Title.saved(o.getJSONObject("t"))
             recent[t.key] = Recent(t, o.optLong("d"), o.optInt("s"), o.optInt("e"))
         }
     }
+
+    private fun part(e: Episode?) = if (e == null) "m" else "${e.season}:${e.number}"
+    @Synchronized fun isSeen(t: Title, e: Episode? = null) = (seen[t.key]?.parts?.get(part(e)) ?: 0) > 0
+    @Synchronized fun markSeen(t: Title, list: List<Episode?>, on: Boolean) {
+        val s = seen.getOrPut(t.key) { Seen(t.copy(place = null, reason = null), HashMap()) }
+        val now = System.currentTimeMillis()
+        list.forEach { s.parts[part(it)] = if (on) now else -now }
+        save()
+    }
+    /** Season and number of the furthest episode you saw. */
+    @Synchronized fun furthest(t: Title): Pair<Int, Int>? = seen[t.key]?.parts?.filter { it.value > 0 }?.keys
+        ?.mapNotNull { k -> k.split(":").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+        ?.maxWithOrNull(compareBy({ it.first }, { it.second }))
+    @Synchronized fun allSeen(): List<Title> = seen.values.filter { s -> s.parts.values.any { it > 0 } }.sortedByDescending { it.parts.values.max() }.map { it.title }
 
     @Synchronized fun entries(): List<Entry> = votes.values.filter { it.vote != null }
     @Synchronized fun vote(t: Title): Vote? = votes[t.key]?.vote
@@ -54,6 +75,7 @@ object Store {
         val j = JSONObject()
             .put("votes", JSONArray(votes.values.map { JSONObject().put("t", it.title.json()).put("v", it.vote?.name ?: "").put("d", it.date) }))
             .put("recent", JSONArray(recent.values.map { JSONObject().put("t", it.title.json()).put("d", it.date).put("s", it.season).put("e", it.episode) }))
+            .put("seen", JSONArray(seen.values.map { s -> JSONObject().put("t", s.title.json()).put("p", JSONObject().apply { s.parts.forEach { (k, v) -> put(k, v) } }) }))
         val part = File(file.path + ".part")
         runCatching { part.writeText(j.toString()); part.renameTo(file) }
     }

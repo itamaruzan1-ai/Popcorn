@@ -2,7 +2,7 @@ package com.ozan.popcorn
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -12,7 +12,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.res.ResourcesCompat
 import androidx.leanback.widget.HorizontalGridView
 import androidx.leanback.widget.OnChildViewHolderSelectedListener
 import androidx.leanback.widget.VerticalGridView
@@ -22,10 +21,10 @@ import androidx.recyclerview.widget.RecyclerView
 /** One thing in a shelf. */
 sealed interface Item {
     val id: String
-    data class Poster(val title: Title, val ranked: Boolean = false) : Item { override val id get() = title.key }
+    data class Poster(val title: Title, val ranked: Boolean = false, val seen: Boolean = title.kind.movies && Store.isSeen(title)) : Item { override val id get() = title.key }
     data class Tile(override val id: String, val name: String, val tint: Int, val logo: String?, val square: Boolean, val white: Boolean = false) : Item
-    data class Chip(override val id: String, val text: String, val on: Boolean = false) : Item
-    data class Part(val episode: Episode, val last: Boolean) : Item { override val id get() = "${episode.season}:${episode.number}" }
+    data class Chip(override val id: String, val text: String, val on: Boolean = false, val icon: Int? = null) : Item
+    data class Part(val episode: Episode, val last: Boolean, val seen: Boolean) : Item { override val id get() = "${episode.season}:${episode.number}" }
 }
 
 sealed interface Row {
@@ -42,6 +41,11 @@ private class Diff<T : Any>(val a: List<T>, val b: List<T>, val id: (T) -> Strin
     override fun getNewListSize() = b.size
     override fun areItemsTheSame(i: Int, j: Int) = id(a[i]) == id(b[j])
     override fun areContentsTheSame(i: Int, j: Int) = same(a[i], b[j])
+}
+
+/** The sign of what you already saw. */
+fun Context.eyeBadge() = ImageView(this).apply {
+    setImageResource(R.drawable.ic_eye); background = rounded(0xCC0E0A1A.toInt(), dp(14).toFloat()); setPadding(dp(5), dp(5), dp(5), dp(5)); visibility = View.GONE
 }
 
 interface Actions {
@@ -65,6 +69,10 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
 
     /** Every shelf starts from its beginning again. */
     fun rewind() = places.clear()
+
+    private val live = HashSet<Holder>()
+    /** Stands on one item of a shelf, also while it is on the screen. */
+    fun place(row: String, position: Int) { places[row] = position; live.forEach { if (it.id == row) it.grid.selectedPosition = position } }
 
     fun submit(new: List<Row>) {
         val d = DiffUtil.calculateDiff(Diff(rows, new) { it.id }, false)
@@ -113,6 +121,12 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
         }
 
         fun bind(r: Row.Shelf) {
+            live += this
+            // Every shelf is exactly as tall as what stands in it.
+            val tall = itemView.dp(when (val i = r.items.firstOrNull()) { is Item.Chip -> 38; is Item.Tile -> if (i.square) 74 else 84; is Item.Part -> 172; else -> 174 })
+            grid.setRowHeight(tall)
+            grid.layoutParams = grid.layoutParams.apply { height = tall + grid.paddingTop + grid.paddingBottom }
+            grid.horizontalSpacing = itemView.dp(if ((r.items.firstOrNull() as? Item.Poster)?.ranked == true) 9 else 14)
             val again = id == r.id && places.isNotEmpty()
             id = r.id
             head.visibility = if (r.title.isEmpty()) View.GONE else View.VISIBLE
@@ -127,6 +141,8 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
 class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     var items: List<Item> = emptyList(); private set
 
+    /** Looks again at what was marked meanwhile. */
+    fun refresh() = submit(items.map { if (it is Item.Poster) Item.Poster(it.title, it.ranked) else it })
     fun reset(new: List<Item>) { items = new; notifyDataSetChanged() }
     fun submit(new: List<Item>) { val d = DiffUtil.calculateDiff(Diff(items, new) { it.id }, false); items = new; d.dispatchUpdatesTo(this) }
 
@@ -160,18 +176,22 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
     private inner class PosterHolder(c: Context, ranked: Boolean, val card: FrameLayout = FrameLayout(c)) : RecyclerView.ViewHolder(if (ranked) FrameLayout(c) else card) {
         val picture = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(dp(9)) }
         val name = c.label(13f, DIM, R.font.rubik_medium, 4).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(8), 0, dp(8), 0) }
-        /** A big hollow digit, a little of it behind the poster. */
-        val number = if (!ranked) null else TextView(c).apply {
-            textSize = 104f; typeface = ResourcesCompat.getFont(c, R.font.rubik_black); includeFontPadding = false; setTextColor(Color.parseColor("#8E7FBF"))
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(2).toFloat(); letterSpacing = -0.06f; gravity = Gravity.END or Gravity.BOTTOM
+        /** A big hollow digit, a good part of it behind the poster. */
+        val number = if (!ranked) null else OutlineNumber(c)
+        val label = c.label(12f, Color.WHITE, R.font.rubik_bold).apply {
+            setPadding(dp(9), dp(4), dp(9), dp(4)); visibility = View.GONE; val r = dp(6).toFloat()
+            background = GradientDrawable().apply { setColor(Color.rgb(209, 33, 43)); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
         }
+        val eye = c.eyeBadge()
         init {
             picture.background = null
             card.foreground = c.ring(9); card.addView(name, FrameLayout.LayoutParams(MATCH, MATCH)); card.addView(picture, FrameLayout.LayoutParams(MATCH, MATCH))
+            card.addView(label, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+            card.addView(eye, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.TOP or Gravity.END).apply { setMargins(c.dp(6), c.dp(6), c.dp(6), 0) })
             if (!ranked) card.layoutParams = ViewGroup.LayoutParams(c.dp(116), c.dp(174))
             else (itemView as FrameLayout).apply {
                 clipChildren = false
-                number?.let { addView(it, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply { bottomMargin = -dp(10) }) }
+                number?.let { addView(it, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply { bottomMargin = dp(6) }) }
                 addView(card, FrameLayout.LayoutParams(dp(116), dp(174), Gravity.START))
                 layoutParams = ViewGroup.LayoutParams(dp(176), dp(174))
             }
@@ -182,7 +202,15 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             card.contentDescription = i.title.name
             card.background = rounded(CARD, card.dp(9).toFloat())
             picture.show(Tmdb.image(i.title.poster, "w342"))
-            number?.let { n -> n.text = "${i.title.place}"; itemView.layoutParams = itemView.layoutParams.apply { width = itemView.dp(if ((i.title.place ?: 0) > 9) 226 else 176) } }
+            eye.visibility = if (i.seen) View.VISIBLE else View.GONE
+            label.visibility = View.GONE
+            number?.let { n ->
+                n.number = i.title.place ?: 0
+                // The same share of every number is behind its poster, so a narrow 1 is tucked in like a wide 3.
+                val behind = minOf((n.wide * 0.38f).toInt(), itemView.dp(36))
+                itemView.layoutParams = itemView.layoutParams.apply { width = itemView.dp(116) + n.wide - behind }
+                Novelty.look(i.title) { text -> if ((itemView.getTag(R.id.item) as? Item)?.id == i.id && text.isNotEmpty()) { label.text = text; label.visibility = View.VISIBLE } }
+            }
         }
     }
 
@@ -215,16 +243,18 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
 
     private inner class ChipHolder(c: Context) : RecyclerView.ViewHolder(c.pill("") {}) {
         init { itemView.layoutParams = ViewGroup.LayoutParams(WRAP, itemView.dp(38)); wire(itemView, 1.06f) }
-        fun bind(i: Item.Chip) { (itemView as TextView).text = i.text; itemView.isSelected = i.on }
+        fun bind(i: Item.Chip) { (itemView as TextView).let { it.text = i.text; it.icon(i.icon); it.isSelected = i.on } }
     }
 
     private inner class PartHolder(c: Context) : RecyclerView.ViewHolder(LinearLayout(c)) {
         val picture = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; roundCorners(dp(9)) }
         val card = FrameLayout(c).apply { background = rounded(CARD, dp(9).toFloat()); foreground = c.ring(9); addView(picture, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        val eye = c.eyeBadge()
         val name = c.label(14f, CREAM, R.font.rubik_medium)
         val more = c.label(12f, DIM)
         init {
             (itemView as LinearLayout).apply {
+                card.addView(eye, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { setMargins(dp(7), dp(7), dp(7), 0) })
                 orientation = LinearLayout.VERTICAL; clipChildren = false; layoutParams = ViewGroup.LayoutParams(dp(210), WRAP)
                 addView(card, LinearLayout.LayoutParams(MATCH, dp(118))); addView(name, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }); addView(more, LinearLayout.LayoutParams(MATCH, WRAP))
             }
@@ -234,8 +264,9 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             val e = i.episode
             card.contentDescription = "פרק ${e.number}"
             name.text = sided("${e.number}. ${e.name ?: "פרק ${e.number}"}")
-            val date = e.date?.split("-")?.takeIf { it.size == 3 }?.let { "${it[2].toInt()}.${it[1].toInt()}.${it[0]}" }
-            more.text = listOfNotNull(if (i.last) "כאן עצרת" else null, if (e.date != null && e.date > day(0)) "יעלה ב-$date" else date, if (e.minutes > 0) "${e.minutes} דק׳" else null).joinToString(" · ")
+            val date = e.shortDate
+            eye.visibility = if (i.seen) View.VISIBLE else View.GONE; picture.alpha = if (i.seen) 0.45f else 1f; name.setTextColor(if (i.seen) DIM else CREAM)
+            more.text = listOfNotNull(if (i.last) "פתחת לאחרונה" else null, if (e.date != null && e.date > day(0)) "יעלה ב-$date" else date, if (e.minutes > 0) "${e.minutes} דק׳" else null).joinToString(" · ")
             more.setTextColor(if (i.last) CORN else DIM)
             picture.show(Tmdb.image(e.still, "w300"))
         }

@@ -85,10 +85,10 @@ object Catalog {
     }
 }
 
-enum class Filter(val emoji: String, val title: String) {
-    israeli("🇮🇱", "ישראלי"), dubbed("🎙️", "מדובבים"), comedy("😂", "קומדיה"), horror("👻", "אימה"), action("💥", "אקשן"), thriller("😱", "מתח"),
-    crime("🕵️", "פשע"), romance("❤️", "רומנטי"), scifi("🚀", "מדע בדיוני"), animation("🎨", "אנימציה"), anime("🍥", "אנימה"), family("🏡", "משפחה"),
-    drama("🎭", "דרמה"), adventure("🗺️", "הרפתקאות"), war("🪖", "מלחמה"), documentary("🎥", "דוקו"), fresh("🔥", "חדשים"), classic("📼", "קלאסיקות"), short("⏱️", "קצרים");
+enum class Filter(val icon: Int, val title: String) {
+    israeli(R.drawable.ic_israeli, "ישראלי"), dubbed(R.drawable.ic_dubbed, "מדובבים"), comedy(R.drawable.ic_comedy, "קומדיה"), horror(R.drawable.ic_horror, "אימה"), action(R.drawable.ic_action, "אקשן"), thriller(R.drawable.ic_thriller, "מתח"),
+    crime(R.drawable.ic_crime, "פשע"), romance(R.drawable.ic_romance, "רומנטי"), scifi(R.drawable.ic_scifi, "מדע בדיוני"), animation(R.drawable.ic_animation, "אנימציה"), anime(R.drawable.ic_anime, "אנימה"), family(R.drawable.ic_family, "משפחה"),
+    drama(R.drawable.ic_drama, "דרמה"), adventure(R.drawable.ic_adventure, "הרפתקאות"), war(R.drawable.ic_war, "מלחמה"), documentary(R.drawable.ic_documentary, "דוקו"), fresh(R.drawable.ic_fresh, "חדשים"), classic(R.drawable.ic_classic, "קלאסיקות"), short(R.drawable.ic_short, "קצרים");
 
     fun query(k: Kind): String {
         val m = k.movies

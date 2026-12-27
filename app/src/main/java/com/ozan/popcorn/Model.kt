@@ -56,7 +56,10 @@ data class Rail(val id: String, val title: String, val items: List<Title>, val l
     }
 }
 
-data class Episode(val season: Int, val number: Int, val name: String?, val date: String?, val minutes: Int, val still: String?)
+data class Episode(val season: Int, val number: Int, val name: String?, val date: String?, val minutes: Int, val still: String?, val overview: String = "") {
+    val aired get() = date != null && date <= day(0)
+    val shortDate get() = date?.split("-")?.takeIf { it.size == 3 }?.let { "${it[2].toInt()}.${it[1].toInt()}.${it[0]}" }
+}
 
 fun JSONObject.text(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
 fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }

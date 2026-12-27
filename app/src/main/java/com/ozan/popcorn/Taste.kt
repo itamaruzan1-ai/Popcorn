@@ -45,8 +45,8 @@ object Taste {
         return out.sortedByDescending { abs(it.second) }
     }
 
-    /** Not to be offered again. */
-    fun hidden(): Set<String> = Store.entries().mapTo(HashSet()) { it.title.key }.apply { addAll(Store.recents().map { it.title.key }) }
+    /** Not to be offered again: only what you said isn't for you. A title you opened or saw may come back. */
+    fun hidden(): Set<String> = Store.entries().filter { it.vote == Vote.disliked }.mapTo(HashSet()) { it.title.key }
 
     private suspend fun learn(titles: List<Title>) {
         val missing = titles.filter { !facts.containsKey(it.key) }

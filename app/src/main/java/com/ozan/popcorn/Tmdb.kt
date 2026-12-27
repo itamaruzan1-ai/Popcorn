@@ -92,13 +92,13 @@ object Tmdb {
         val placeholder = Regex("^(פרק|Episode)\\s*\\d+$")
         fun JSONObject.real() = text("name")?.takeIf { !placeholder.matches(it) }
         val list = get("/tv/$show/season/$season?language=he-IL")?.optJSONArray("episodes")?.objects() ?: return emptyList()
-        // No Hebrew name: the English one is better than "פרק 5".
-        val english = if (list.any { it.real() == null })
-            get("/tv/$show/season/$season?language=en-US")?.optJSONArray("episodes")?.objects()?.associate { it.optInt("episode_number") to it.real() } ?: emptyMap()
+        // No Hebrew name or story: the English one is better than nothing.
+        val english = if (list.any { it.real() == null || it.text("overview") == null })
+            get("/tv/$show/season/$season?language=en-US")?.optJSONArray("episodes")?.objects()?.associateBy { it.optInt("episode_number") } ?: emptyMap()
         else emptyMap()
         return list.map {
             val n = it.optInt("episode_number")
-            Episode(season, n, it.real() ?: english[n], it.text("air_date"), it.optInt("runtime"), it.text("still_path"))
+            Episode(season, n, it.real() ?: english[n]?.real(), it.text("air_date"), it.optInt("runtime"), it.text("still_path"), it.text("overview") ?: english[n]?.text("overview") ?: "")
         }
     }
 }

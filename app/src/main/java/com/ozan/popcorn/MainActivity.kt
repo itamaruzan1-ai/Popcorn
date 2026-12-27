@@ -23,6 +23,8 @@ abstract class Screen(val a: MainActivity) {
     open fun shown(first: Boolean) {}
     /** true: the page used the key itself. */
     open fun back() = false
+    /** An arrow the page wants for itself. */
+    open fun arrow(key: Int) = false
     open fun heard(text: String) {}
 
     /** What a poster does everywhere: a press opens its page, a long one plays. */
@@ -106,6 +108,7 @@ class MainActivity : Activity() {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         intro?.let { return if (it.key(e)) true else super.dispatchKeyEvent(e) }
+        if (e.action == KeyEvent.ACTION_DOWN && (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) && stack.last().arrow(e.keyCode)) return true
         return super.dispatchKeyEvent(e)
     }
 

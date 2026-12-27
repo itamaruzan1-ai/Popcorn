@@ -5,3 +5,4 @@
 - Kotlin, Views ו-Leanback; נתונים מ-TMDB.
 - פתיחים לשירותים: `app/src/main/assets/intros/` (ההוראות שם).
 - כל דחיפה ל-`main` בונה `Popcorn.apk` ומפרסמת אותו ב-Releases.
+- האייקונים: Lucide (רישיון ISC, ב-`LICENSE-lucide.txt`).

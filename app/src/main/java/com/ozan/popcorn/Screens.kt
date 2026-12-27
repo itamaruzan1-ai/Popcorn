@@ -68,7 +68,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(224) })
         addView(LinearLayout(a).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(20), dp(48), 0); clipChildren = false; clipToPadding = false
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(20), dp(48), dp(12)); clipChildren = false; clipToPadding = false
             addView(ImageView(a).apply { setImageResource(R.drawable.bucket) }, LinearLayout.LayoutParams(dp(30), dp(36)).apply { marginEnd = dp(8) })
             addView(a.label(20f, CREAM, R.font.rubik_black).apply { text = "פופקורן" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(26) })
             fun add(v: View) = addView(v, LinearLayout.LayoutParams(WRAP, dp(38)).apply { marginEnd = dp(10) })
@@ -126,7 +126,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         if (recent.isNotEmpty()) rows += Row.Shelf("recent", "פתחת לאחרונה", recent.map { Item.Poster(it) })
         val mine = Store.wanted().filter { it.kind == kind }
         if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it) })
-        rows += Row.Shelf("filters", "קטגוריות", Filter.entries.map { Item.Chip("filter:${it.name}", "${it.emoji}  ${it.title}") })
+        rows += Row.Shelf("filters", "קטגוריות", Filter.entries.map { Item.Chip("filter:${it.name}", it.title, icon = it.icon) })
         rows += rails.drop(1).map { it.row() }
         adapter.submit(rows)
     }
@@ -172,7 +172,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
         addView(View(a).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(hub.tint, NIGHT)) }, FrameLayout.LayoutParams(MATCH, dp(420)))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(84) })
         addView(LinearLayout(a).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(24), dp(48), 0); clipChildren = false; clipToPadding = false
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(24), dp(48), dp(12)); clipChildren = false; clipToPadding = false
             addView(mark, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
             addView(a.label(28f, CREAM, R.font.rubik_black).apply { text = ltr(brand?.title ?: hub.title) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(28) })
             kinds.values.forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(38)).apply { marginEnd = dp(10) }) }
@@ -181,7 +181,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
     }
 
     override fun shown(first: Boolean) {
-        if (!first) return
+        if (!first) return build()
         mark.roundCorners(a.dp(10))
         kinds.forEach { (k, v) -> v.isSelected = k == kind }
         kinds[kind]?.requestFocus()
@@ -224,6 +224,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
 
 /** The Israeli page. */
 class ShelvesScreen(a: MainActivity, private val name: String, private val kind: Kind) : Screen(a), Actions {
+    private var rails: List<Rail> = emptyList()
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
     private val waiting = Waiting(a)
@@ -233,10 +234,10 @@ class ShelvesScreen(a: MainActivity, private val name: String, private val kind:
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
     override fun shown(first: Boolean) {
-        if (!first) return
+        if (!first) return adapter.submit(rails.map { it.row() })
         waiting.say("אוסף את מה שישראל רואה…")
         scope.launch {
-            val rails = withContext(Dispatchers.IO) { Israel.rails(kind) }
+            rails = withContext(Dispatchers.IO) { Israel.rails(kind) }
             if (rails.all { it.items.isEmpty() }) return@launch waiting.say("אין חיבור כרגע")
             waiting.gone(); adapter.submit(rails.map { it.row() }); grid.requestFocus()
         }
@@ -259,7 +260,9 @@ class MineScreen(a: MainActivity) : Screen(a), Actions {
         val e = Store.entries().sortedByDescending { it.date }
         val rows = listOf(Triple("רוצה לראות", Vote.want, "want"), Triple("אהבתי", Vote.liked, "liked"), Triple("לא בשבילי", Vote.disliked, "no")).flatMap { (t, v, id) ->
             Kind.entries.mapNotNull { k -> e.filter { it.vote == v && it.title.kind == k }.map { Item.Poster(it.title) }.takeIf { it.isNotEmpty() }?.let { Row.Shelf("$id-${k.id}", "$t · ${k.title}", it) } }
-        }
+        }.toMutableList()
+        val seen = Store.allSeen()
+        rows += Kind.entries.mapNotNull { k -> seen.filter { it.kind == k }.take(60).map { Item.Poster(it) }.takeIf { it.isNotEmpty() }?.let { Row.Shelf("seen-${k.id}", "ראיתי · ${k.title}", it) } }
         adapter.submit(rows)
         if (rows.isEmpty()) waiting.say("הרשימה עוד ריקה.\nבעמוד של סרט או סדרה בוחרים \"לרשימה\" או \"אהבתי\".") else { waiting.gone(); if (first || !grid.hasFocus()) grid.requestFocus() }
     }
@@ -290,7 +293,7 @@ class CategoryScreen(a: MainActivity, private val filter: Filter, private val ki
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(80) })
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
-    override fun shown(first: Boolean) { if (first) { waiting.say("טוען…"); more() } }
+    override fun shown(first: Boolean) { if (first) { waiting.say("טוען…"); more() } else items.refresh() }
     private fun more() {
         if (busy || over) return
         busy = true
@@ -328,15 +331,15 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
     override val view = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL; clipChildren = false
         addView(LinearLayout(a).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(26), dp(48), 0); clipChildren = false; clipToPadding = false
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(26), dp(48), dp(8)); clipChildren = false; clipToPadding = false
             addView(field, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(12) }); addView(a.pill("חיפוש בקול") { a.listen() }, LinearLayout.LayoutParams(WRAP, dp(38)))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
-        addView(note, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(48), dp(16), dp(48), 0) })
+        addView(note, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(48), dp(8), dp(48), 0) })
         addView(grid, LinearLayout.LayoutParams(MATCH, 0, 1f))
     }
 
     override fun shown(first: Boolean) {
-        if (!first) { if (field.text.isBlank()) search(""); return }
+        if (!first) { items.refresh(); return }
         search("")
         field.requestFocus()
         field.postDelayed({ keyboard.showSoftInput(field, 0) }, 300)
@@ -372,15 +375,18 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
     private val name = a.label(40f, CREAM, R.font.rubik_black, 2).apply { text = sided(t.name) }
     private val meta = a.label(15f, CORN, R.font.rubik_medium).apply { text = t.facts() }
     private val story = a.label(15f, CREAM, lines = 5).apply { setLineSpacing(0f, 1.15f); text = t.overview; alpha = 0.88f }
-    private val play = a.pill("▶  נגן") { start(episode) }
+    private val play = a.pill("נגן", R.drawable.ic_play) { start(episode) }
     private val want = a.pill("") { toggle(Vote.want) }
     private val liked = a.pill("") { toggle(Vote.liked) }
-    private val no = a.pill("") { toggle(Vote.disliked) }
-    private val trailer = a.pill("טריילר") { watchTrailer() }.apply { visibility = View.GONE }
+    private val no = a.pill("לא בשבילי", R.drawable.ic_no) { toggle(Vote.disliked) }
+    private val seen = a.pill("ראיתי", R.drawable.ic_eye) { Store.markSeen(t, listOf(null), !Store.isSeen(t)); marks() }.apply { visibility = if (t.kind.movies) View.VISIBLE else View.GONE }
+    private val trailer = a.pill("טריילר", R.drawable.ic_trailer) { watchTrailer() }.apply { visibility = View.GONE }
 
     private var details: JSONObject? = null
     private val ready = scope.async(Dispatchers.IO) { Tmdb.get(Nuvio.details(t)) }
     private var seasons: List<Int> = emptyList()
+    private var counts: Map<Int, Int> = emptyMap()
+    private var looked: Episode? = null            // the one its own page showed last
     private var season = 0
     private var parts: List<Episode> = emptyList()
     private var alike: List<Title> = emptyList()
@@ -394,7 +400,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         addView(meta, LinearLayout.LayoutParams(dp(640), WRAP).apply { topMargin = dp(12) }); addView(story, LinearLayout.LayoutParams(dp(540), WRAP).apply { topMargin = dp(8) })
         addView(LinearLayout(a).apply {
             clipChildren = false
-            listOf(play, want, liked, no, trailer, a.pill("העמוד ב-Nuvio") { Nuvio.open(a, t) }).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
+            listOf(play, want, liked, seen, no, trailer, a.pill("Nuvio", R.drawable.ic_out) { Nuvio.open(a, t) }).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
     }
     override val view = FrameLayout(a).apply {
@@ -404,7 +410,10 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
 
     override fun shown(first: Boolean) {
         if (!first) {   // back from Nuvio: the next one to watch may be another
-            if (t.kind == Kind.SERIES) { pick(); build() }
+            if (t.kind == Kind.SERIES) {
+                pick(); build()
+                looked?.let { e -> if (e.season != season) turn(e.season) else parts.indexOfFirst { it.number == e.number }.takeIf { it >= 0 }?.let { adapter.place("parts$season", it) } }
+            }
             return
         }
         marks(); backdrop.show(t.backdrop); build()
@@ -419,6 +428,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             Nuvio.logo(d)?.let { path -> logo.load(Tmdb.image(path, "w500")) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.GONE }) } }
             if (story.text.isBlank()) story.text = d.text("overview") ?: withContext(Dispatchers.IO) { Tmdb.get("/${t.kind.tmdb}/${t.tmdb}?language=en-US") }?.text("overview") ?: ""
             seasons = d.optJSONArray("seasons")?.objects()?.filter { it.optInt("season_number") > 0 && it.optInt("episode_count") > 0 }?.map { it.optInt("season_number") }?.sorted() ?: emptyList()
+            counts = d.optJSONArray("seasons")?.objects()?.associate { it.optInt("season_number") to it.optInt("episode_count") } ?: emptyMap()
             val minutes = d.optInt("runtime")
             val full = d.optJSONArray("genres")?.objects()?.map { it.optInt("id") }?.let { t.copy(genres = it, rating = d.optDouble("vote_average", t.rating), votes = d.optInt("vote_count", t.votes)) } ?: t
             meta.text = full.facts(if (minutes > 0) (if (minutes >= 60) "${minutes / 60} שע׳ ${minutes % 60} דק׳" else "$minutes דק׳") else null,
@@ -426,7 +436,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             trailer.visibility = if (video() != null) View.VISIBLE else View.GONE
             alike = d.optJSONObject("recommendations")?.optJSONArray("results")?.objects()?.mapNotNull { Title.of(it, t.kind) } ?: emptyList()
             build()
-            if (seasons.isNotEmpty()) turn(Store.last(t)?.season?.takeIf { it in seasons } ?: seasons.first())
+            if (seasons.isNotEmpty()) { pick(); turn(episode?.season?.takeIf { it in seasons } ?: seasons.first()) }
         }
     }
 
@@ -437,16 +447,31 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         turning = scope.launch {
             val list = withContext(Dispatchers.IO) { Tmdb.episodes(t.tmdb, s) }
             parts = list
-            if (episode == null) pick()
+            pick()
+            // Stands where you go on from.
+            (looked ?: episode)?.let { e -> list.indexOfFirst { it.season == e.season && it.number == e.number }.takeIf { it >= 0 }?.let { adapter.place("parts$s", it) } }
             build()
         }
     }
 
-    /** The one you opened last, else the first. */
+    /** The one you opened and haven't marked, else the one after the furthest you saw, else the first. */
     private fun pick() {
-        val last = Store.last(t)
-        episode = if (last != null) parts.firstOrNull { it.season == last.season && it.number == last.episode } ?: Episode(last.season, last.episode, null, null, 0, null) else parts.firstOrNull()
-        episode?.let { play.text = "▶  ${if (last == null) "נגן" else "המשך"} עונה ${it.season} פרק ${it.number}" }
+        val last = Store.last(t)?.let { it.season to it.episode }
+        val far = Store.furthest(t)
+        fun after(a: Pair<Int, Int>, b: Pair<Int, Int>) = compareValuesBy(a, b, { it.first }, { it.second }) > 0
+        val coming = details?.optJSONObject("next_episode_to_air")?.takeIf { (it.text("air_date") ?: "") > day(0) }?.let { it.optInt("season_number") to it.optInt("episode_number") }
+        var at = when {
+            last != null && (far == null || after(last, far)) -> last
+            far != null -> when {
+                far.second < (counts[far.first] ?: 0) -> far.first to far.second + 1
+                seasons.any { it > far.first } -> seasons.first { it > far.first } to 1
+                else -> far
+            }
+            else -> (seasons.firstOrNull() ?: return) to 1
+        }
+        if (at == coming && far != null) at = far           // it isn't out yet
+        episode = parts.firstOrNull { it.season == at.first && it.number == at.second } ?: Episode(at.first, at.second, null, null, 0, null)
+        play.text = "${if (last == null && far == null) "נגן" else if (at == far) "שוב" else "המשך"} עונה ${at.first} פרק ${at.second}"
     }
 
     private fun build() {
@@ -454,7 +479,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         if (seasons.size > 1) rows += Row.Shelf("seasons", "", seasons.map { Item.Chip("season:$it", "עונה $it", it == season) })
         val last = Store.last(t)
         val shown = parts.filter { it.season == season }
-        if (shown.isNotEmpty()) rows += Row.Shelf("parts$season", if (seasons.size > 1) "" else "פרקים", shown.map { Item.Part(it, last?.season == it.season && last.episode == it.number) })
+        if (shown.isNotEmpty()) rows += Row.Shelf("parts$season", if (seasons.size > 1) "" else "פרקים", shown.map { Item.Part(it, last?.season == it.season && last.episode == it.number, Store.isSeen(t, it)) })
         if (alike.isNotEmpty()) rows += Row.Shelf("alike", "עוד בסגנון הזה", alike.map { Item.Poster(it) })
         adapter.submit(rows)
     }
@@ -462,7 +487,8 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
 
     private fun marks() {
         val v = Store.vote(t)
-        want.text = if (v == Vote.want) "✓  ברשימה" else "+  לרשימה"; liked.text = if (v == Vote.liked) "♥  אהבתי" else "♡  אהבתי"; no.text = "לא בשבילי"
+        want.text = if (v == Vote.want) "ברשימה" else "לרשימה"; want.icon(if (v == Vote.want) R.drawable.ic_check else R.drawable.ic_plus)
+        liked.text = "אהבתי"; liked.icon(if (v == Vote.liked) R.drawable.ic_heart_full else R.drawable.ic_heart); seen.isSelected = Store.isSeen(t); seen.icon(if (seen.isSelected) R.drawable.ic_check else R.drawable.ic_eye)
         want.isSelected = v == Vote.want; liked.isSelected = v == Vote.liked; no.isSelected = v == Vote.disliked
     }
     private fun toggle(v: Vote) { Store.set(if (Store.vote(t) == v) null else v, t); marks() }
@@ -486,8 +512,90 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
 
     override fun focus(item: Item) { if (item is Item.Chip) { turning?.cancel(); turning = scope.launch { delay(300); turn(item.id.removePrefix("season:").toInt()) } } }
     override fun click(item: Item) {
-        when (item) { is Item.Poster -> title(item.title); is Item.Part -> start(item.episode); is Item.Chip -> turn(item.id.removePrefix("season:").toInt()); else -> {} }
+        when (item) { is Item.Poster -> title(item.title); is Item.Part -> { looked = item.episode; a.push(EpisodeScreen(a, t, item.episode, parts, seasons, { start(it) }) { looked = it }) } is Item.Chip -> turn(item.id.removePrefix("season:").toInt()); else -> {} }
     }
-    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) else click(item) }
+    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) else if (item is Item.Part) start(item.episode) else click(item) }
     override fun back(): Boolean { if (grid.selectedPosition > 0 && grid.hasFocus()) { grid.selectedPosition = 0; grid.post { play.requestFocus() }; return true }; return false }
+}
+
+// MARK: - one episode
+
+/** What it was about, before playing: OK plays, right and left go to the one before and the one after. */
+class EpisodeScreen(a: MainActivity, private val t: Title, private var e: Episode, private var parts: List<Episode>, private val seasons: List<Int>,
+                    private val play: (Episode) -> Unit, private val moved: (Episode) -> Unit) : Screen(a) {
+    private val backdrop = Backdrop(a, "w1280")
+    private val where = a.label(16f, CORN, R.font.rubik_bold)
+    private val name = a.label(34f, CREAM, R.font.rubik_black, 2)
+    private val meta = a.label(15f, DIM, R.font.rubik_medium)
+    private val story = a.label(16f, CREAM, lines = 9).apply { setLineSpacing(0f, 1.18f) }
+    private val start = a.pill("נגן פרק", R.drawable.ic_play) { play(e) }
+    private val seen = a.pill("ראיתי", R.drawable.ic_eye) { Store.markSeen(t, listOf(e), !Store.isSeen(t, e)); marks() }
+    private val before = a.pill("סמן גם את כל הקודמים", R.drawable.ic_checks) { markBefore() }
+    private val older = a.label(14f, DIM, R.font.rubik_medium).apply { text = "הפרק הקודם"; icon(R.drawable.ic_back) }
+    private val newer = a.label(14f, DIM, R.font.rubik_medium).apply {
+        text = "הפרק הבא"; compoundDrawablePadding = dp(8)
+        setCompoundDrawablesRelative(null, null, context.getDrawable(R.drawable.ic_next)?.mutate()?.apply { setBounds(0, 0, dp(18), dp(18)); setTintList(textColors) }, null)
+    }
+    private var going: Job? = null
+
+    override val view = FrameLayout(a).apply {
+        addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
+        addView(LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(20), dp(48), dp(44))
+            addView(where, LinearLayout.LayoutParams(dp(560), WRAP)); addView(name, LinearLayout.LayoutParams(dp(560), WRAP).apply { topMargin = dp(4) })
+            addView(meta, LinearLayout.LayoutParams(dp(560), WRAP).apply { topMargin = dp(8) }); addView(story, LinearLayout.LayoutParams(dp(540), WRAP).apply { topMargin = dp(12) })
+            listOf(start, seen, before).forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(WRAP, dp(40)).apply { topMargin = dp(if (i == 0) 20 else 10) }) }
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
+        addView(older, FrameLayout.LayoutParams(WRAP, dp(24), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(48), 0, dp(48), dp(20)) })
+        addView(newer, FrameLayout.LayoutParams(WRAP, dp(24), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(48), 0, dp(48), dp(20)) })
+    }
+
+    override fun shown(first: Boolean) { fill(); if (first) start.requestFocus() }
+
+    private fun fill() {
+        where.text = "${sided(t.name)}  ·  עונה ${e.season} פרק ${e.number}"
+        name.text = sided(e.name ?: "פרק ${e.number}")
+        meta.text = listOfNotNull(if (e.date != null && !e.aired) "יעלה ב-${e.shortDate}" else e.shortDate, if (e.minutes > 0) "${e.minutes} דק׳" else null).joinToString("  ·  ")
+        story.text = e.overview.ifBlank { "אין עדיין תיאור לפרק הזה." }
+        story.textSize = if (e.overview.length > 520) 14f else 16f
+        backdrop.show(e.still ?: t.backdrop)
+        val i = parts.indexOfFirst { it.number == e.number }
+        older.visibility = if (i > 0 || seasons.any { it < e.season }) View.VISIBLE else View.INVISIBLE
+        newer.visibility = if (i in 0 until parts.size - 1 || seasons.any { it > e.season }) View.VISIBLE else View.INVISIBLE
+        marks()
+    }
+
+    private fun marks() {
+        val on = Store.isSeen(t, e)
+        seen.isSelected = on; seen.text = if (on) "ראיתי · ביטול הסימון" else "ראיתי"
+        val i = parts.indexOfFirst { it.number == e.number }
+        val left = parts.take(maxOf(0, i)).any { !Store.isSeen(t, it) } || (seasons.any { it < e.season } && i >= 0 && !Store.isSeen(t, Episode(seasons.last { it < e.season }, 1, null, null, 0, null)))
+        if (before.isFocused && !(on && left)) seen.requestFocus()
+        before.visibility = if (on && left) View.VISIBLE else View.GONE
+    }
+
+    private fun markBefore() {
+        val here = e; val now = parts.filter { it.number < here.number }
+        scope.launch {
+            val old = withContext(Dispatchers.IO) { seasons.filter { it < here.season }.pmap { Tmdb.episodes(t.tmdb, it) }.flatten() }
+            Store.markSeen(t, now + old, true)
+            marks()
+            Toast.makeText(a, "כל הפרקים הקודמים סומנו", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** The list runs from right to left, so the next one is on the left. At the end of a season comes the next season. */
+    override fun arrow(key: Int): Boolean {
+        val step = if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT) 1 else -1
+        if (going?.isActive == true) return true
+        val to = parts.getOrNull(parts.indexOfFirst { it.number == e.number } + step)
+        if (to != null) { go(to); return true }
+        val s = if (step > 0) seasons.firstOrNull { it > e.season } else seasons.lastOrNull { it < e.season }
+        if (s != null) going = scope.launch {
+            val list = withContext(Dispatchers.IO) { Tmdb.episodes(t.tmdb, s) }
+            if (list.isNotEmpty()) { parts = list; go(if (step > 0) list.first() else list.last()) }
+        }
+        return true
+    }
+    private fun go(to: Episode) { e = to; moved(to); fill(); start.requestFocus() }
 }
