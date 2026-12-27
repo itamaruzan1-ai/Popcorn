@@ -277,9 +277,22 @@ object Discovery {
         return if (d.optString("name").contains(word, true)) d.text("logo_path") else null
     }
 
+    private val stay = setOf(2429, 4413, 6616, 2831, 66837, 67175)
+    private val toddlers = Regex("paw patrol|peppa pig|baby shark|cocomelon|teletubbies|thomas (&|and) friends|bluey|pj masks|blippi|masha and", RegexOption.IGNORE_CASE)
+
+    /** The shows for toddlers carry their own rating in America, TV-Y. A few old cartoons have it too, and those stay. */
+    private suspend fun grown(list: List<Title>): List<Title> = list.pmap { t ->
+        val small = when {
+            toddlers.containsMatchIn(t.original) || !t.kind.movies && t.tmdb == 64198 -> true
+            t.kind.movies || t.tmdb in stay -> false
+            else -> Tmdb.get("/tv/${t.tmdb}/content_ratings")?.optJSONArray("results")?.objects()?.any { it.optString("iso_3166_1") == "US" && it.optString("rating") == "TV-Y" } == true
+        }
+        if (small) null else t
+    }.filterNotNull()
+
     suspend fun category(f: Filter, k: Kind, page: Int): List<Title> {
         val no = Store.entries().filter { it.vote == Vote.disliked }.map { it.title.key }.toSet()
-        val list = if (f == Filter.israeli && page == 1) Israel.titles(k) else Tmdb.discover(k, f.query(k), page)
+        val list = if (f == Filter.israeli && page == 1) Israel.titles(k) else Tmdb.discover(k, f.query(k), page).let { if (f == Filter.dubbed) grown(it) else it }
         return list.filter { it.key !in no }
     }
 }
