@@ -134,6 +134,9 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
                         if (covers[k] == null) scope.launch {
                             val found = withContext(Dispatchers.IO) { Discovery.covers(k) }
                             if (found.isNotEmpty()) { covers = covers + (k to found); if (k == kind) build() }
+                            // The order of the Israeli page takes a little longer.
+                            val israeli = withContext(Dispatchers.IO) { Discovery.israeliCover(k) }
+                            if (israeli != null && found.isNotEmpty()) { covers = covers + (k to found + (Filter.israeli.name to israeli)); if (k == kind) build() }
                         }
                         if (a.top === this@HomeScreen && (fresh || a.currentFocus == null)) grid.requestFocus()
                         if (fresh) list.first().items.firstOrNull()?.let(::hero)

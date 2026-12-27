@@ -45,27 +45,39 @@ object Discovery {
         return dated.sortedBy { it.date }.take(10) + open.sortedByDescending { it.popularity }
     }
 
-    /** Pictures of what everyone here knows, chosen by eye: one a day. The same as in the phone's app. */
-    private val israeliMovies = listOf("jgPHXzduoImfEH46FbA8o8eMhgn", "A7lbu014Gfr5dhohXP79fg72VkO", "3mWDbDn7piiznyEDysEHMGeJldI", "q9G07ETgacNNqAxhIZd2mOrSIVY", "mxLZTWgtWUJOOqD5Bl1if0fYzbE", "uReg8iPOz9vsrrivMyfg4l39XDv", "r8jNJK3Mlynm4ZWTguBV0K4fYbS", "mxoIEbBkgD1Yj8qtrBnz6KFG7pO", "t0vHZGOpw4fBDjEn2XAB5BOmjWd", "62nNCrVjDdfa165d2wsyRtmZSBD", "yAogylni6i3hyPz9WAoiRsLBX4b")
-    private val israeliShows = listOf("jrUhKORA13PslES38kJRRncqzlH", "d882Gu6n2x4ev8Lol5AxZIAyx5R", "gtsuOJ4I7wTDWRtWREMUsh110Ne", "nym3HFrdw51bK15s9nlok6jcfts", "nM641NJZ7YgkCT6DVKVFtIW7lJS", "ytMgwa4V1V8ZRiOsFrRkC6JlM5W", "31t4qorqqQpK0UHOzf8U5peKO2", "eM3ZFstMzcPlPB5XmfwA6uiyz3R", "En1zQixogmYMddvVXYOYzK8O2a", "tLJF4f0IMwNg8Sco3R09ZIp4IfD", "sUNpCHFbaJJMMoN4W2OiPmWU6ND", "bWE79H1GcFDCntBw9kVXZQr7nim", "h2OgqsBiqmt0rBpLghvAqhgvP43", "9amwFSnrjbRL5IOGt2xZG6F5jx0")
+    /** What everyone grew up on, dubbed; by popularity alone the shows for toddlers win. One a day. The same as in the phone's app. */
+    private val dubbedMovies = listOf("2Biv1mSzaaxWOqvcnDZn4GcYEAb", "oPpSTw2TOU2alLe9QqvKHQpVjgp", "wXsQvli6tWqja51pYxXNG1LFIGV", "tyVAGH1vw9JDgxPyTUQPn91nIYc", "2XSeKDmIa2KxaiJy4J9e8FrIZhk", "tPaurpIUskVji5vwV0dhy9pq4Vs", "qdthf9WrRDSaIkGVQGhhJ9pz1hn", "sd4xN5xi8tKRPrJOWwNiZEile7f", "nenJjvfe2Eq8uBMXFJnWj5mw4bi", "59vDC1BuEQvti24OMr0ZvtAK6R1", "c7VbRPlev1bRfKvTxr98erw5T7B", "lxwzY9vNwjDgxWKt3zZ6zcU6rEJ")
+    private val dubbedShows = listOf("f3f5OzzYd8m3zN47DAjKs0sbx00", "gzoDeOxJ1mvtoBQdk94l5HzVil2", "5MWFjQ3NuNtNeOE9FdrVLeNMNPs", "1MGc21HqzKlXCoFA1FJv4VL0fJK", "l0XvAI856XdyDYEfr1njztjH7u0", "eIRe2cNOhvwPPtGDjFVEXGaMkVg", "pDT10nmEBz9RYCV0chJLniLfT5D", "kU98MbVVgi72wzceyrEbClZmMFe", "gbmN2y9Dqm6XKEev1kd8GkGLLn", "d8rse1RgMzXwmZvBpDvcG1VUO2Y", "s1Kr1RntP2b8MdUKTYJxNmcVEBP", "tZq2fV8nmbVcjB7jEAh9Trog0P7", "gmO3aezFgDcrhcymhNSJLGZ3CT")
+
+    /** Titles the owner asked to meet on the Israeli card, among the ones that lead the Israeli page. */
+    private val askedMovies = listOf(847414 to "jgPHXzduoImfEH46FbA8o8eMhgn", 10580 to "A7lbu014Gfr5dhohXP79fg72VkO", 1568027 to "3mWDbDn7piiznyEDysEHMGeJldI")
+    private val askedShows = listOf(97177 to "jrUhKORA13PslES38kJRRncqzlH")
+
+    /** From the head of the Israeli page, by its own order of what is watched and known here. Another one every day. */
+    suspend fun israeliCover(k: Kind): String? {
+        val asked = if (k.movies) askedMovies else askedShows
+        val paths = Israel.titles(k).filter { t -> t.backdrop != null && asked.none { it.first == t.tmdb } }.take(9).mapNotNull { it.backdrop }.toMutableList()
+        asked.forEachIndexed { i, a -> paths.add(minOf(paths.size, i * 4), "/${a.second}.jpg") }
+        return paths[LocalDate.now().toEpochDay().toInt() % paths.size]
+    }
 
     /** A picture for every category, each from another title, known ones only, and others tomorrow. */
     suspend fun covers(k: Kind): Map<String, String?> {
-        val known = Kept.of("covers2-${k.id}", 72.0) {
-            Filter.entries.filter { it != Filter.israeli }.pmap { f ->
+        val known = Kept.of("covers3-${k.id}", 72.0) {
+            Filter.entries.filter { it != Filter.israeli && it != Filter.dubbed }.pmap { f ->
                 val all = Tmdb.discover(k, f.query(k)).filter { it.backdrop != null }
-                val good = if (f == Filter.fresh) all else all.filter { it.votes >= (if (k.movies) 1500 else 400) && (it.language == "en" || f == Filter.anime || f == Filter.dubbed) }
+                val good = if (f == Filter.fresh) all else all.filter { it.votes >= (if (k.movies) 1500 else 400) && (it.language == "en" || f == Filter.anime) }
                 Rail(f.name, "", (if (good.size >= 3) good else all).take(12))
             }.filter { it.items.isNotEmpty() }
         }
         if (known.isEmpty()) return emptyMap()
         val number = LocalDate.now().toEpochDay().toInt(); val taken = HashSet<String>()
-        val israeli = if (k.movies) israeliMovies else israeliShows
+        val dubbed = if (k.movies) dubbedMovies else dubbedShows
         return known.associate { r ->
             val first = number % r.items.size; val turned = r.items.drop(first) + r.items.take(first)
             val t = turned.firstOrNull { it.key !in taken } ?: turned.first(); taken += t.key
             r.id to t.backdrop
-        } + (Filter.israeli.name to "/${israeli[number % israeli.size]}.jpg")
+        } + (Filter.dubbed.name to "/${dubbed[number % dubbed.size]}.jpg")
     }
 
     // MARK: rankings
