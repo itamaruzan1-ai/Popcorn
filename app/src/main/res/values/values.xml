@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">פופקורן</string>
+    <color name="night">#0E0A1A</color>
+    <style name="Popcorn" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:colorAccent">#FFC64B</item>
+        <item name="android:fontFamily">@font/rubik_regular</item>
+    </style>
+</resources>

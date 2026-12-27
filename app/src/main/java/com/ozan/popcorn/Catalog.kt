@@ -1,0 +1,115 @@
+package com.ozan.popcorn
+
+import android.content.Context
+import android.graphics.Color
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Streaming services, their brands and shelves; data lives in assets/hubs.json. */
+class Shelf(val title: String, val source: JSONObject, val kind: Kind?)
+class Brand(val id: String, val title: String, private val movies: JSONObject?, private val series: JSONObject?, val logo: List<String>?, val colored: Boolean, val shelves: List<Shelf>) {
+    fun source(k: Kind) = if (k.movies) movies else series
+}
+class Hub(val id: String, val title: String, val tint: Int, val brands: List<Brand>, private val movies: List<Shelf>, private val series: List<Shelf>) {
+    fun shelves(k: Kind) = if (k.movies) movies else series
+}
+class Service(val title: String, val ids: List<Int>, val names: List<String>, val networks: String, val chart: Pair<String, String>?)
+
+object Catalog {
+    lateinit var hubs: List<Hub>
+    lateinit var israel: JSONObject
+
+    val services = mapOf(
+        "netflix" to Service("Netflix", listOf(8), listOf("netflix"), "213", "netflix" to "il"),
+        "apple" to Service("Apple TV", listOf(350), listOf("apple tv+", "apple tv plus"), "2552", "apple" to "il"),
+        "hbo" to Service("HBO Max", listOf(1899), listOf("hbo max", "max"), "49|3186", "hbo" to "il"),
+        "disney" to Service("Disney+", listOf(337), listOf("disney+", "disney plus"), "2739", "disney" to "us"),
+        "prime" to Service("Prime Video", listOf(9), listOf("amazon prime video"), "1024", "prime" to "il"),
+        "mgm" to Service("MGM+", listOf(34), listOf("mgm+", "mgm plus"), "6219|922", null),
+        "paramount" to Service("Paramount+", listOf(2303), listOf("paramount+", "paramount plus", "paramount plus premium", "paramount plus essential"), "4330", "paramount" to "us"),
+        "hulu" to Service("Hulu", listOf(15), listOf("hulu"), "453|88", "hulu" to "us"),
+    )
+
+    fun init(c: Context) {
+        fun read(n: String) = c.assets.open(n).bufferedReader().use { it.readText() }
+        fun kind(s: String?) = when (s) { "movie" -> Kind.MOVIE; "series" -> Kind.SERIES; else -> null }
+        fun shelves(a: JSONArray?) = a?.objects()?.map { Shelf(it.optString("t"), it.getJSONObject("s"), kind(it.text("k"))) } ?: emptyList()
+        hubs = JSONArray(read("hubs.json")).objects().map { h ->
+            val t = h.getJSONArray("tint")
+            Hub(h.optString("id"), h.optString("title"), Color.rgb((t.optDouble(0) * 255).toInt(), (t.optDouble(1) * 255).toInt(), (t.optDouble(2) * 255).toInt()),
+                h.optJSONArray("brands")?.objects()?.map { b ->
+                    Brand(b.optString("id"), b.optString("title"), b.optJSONObject("movies"), b.optJSONObject("series"), b.optJSONArray("logo")?.strings(),
+                        b.optBoolean("colored"), shelves(b.optJSONArray("shelves")))
+                } ?: emptyList(), shelves(h.optJSONArray("movies")), shelves(h.optJSONArray("series")))
+        }
+        israel = JSONObject(read("israel.json"))
+    }
+
+    fun hub(id: String) = hubs.first { it.id == id }
+
+    const val israeliKnown = "with_origin_country=IL&with_original_language=he&without_genres=10763,10767&sort_by=vote_count.desc&vote_count.gte=4"
+    const val israeliHot = "with_origin_country=IL&with_original_language=he&without_genres=10763,10767&sort_by=popularity.desc&vote_count.gte=8"
+
+    val order = listOf("mine", "you", "like", "top10", "buzz", "wish", "moods", "netflix", "apple", "he", "hbo", "fresh", "disney", "mgm",
+        "best", "prime", "paramount", "gems", "again", "hulu", "genres")
+
+    fun wishes(k: Kind) = if (k.movies) listOf(
+        "אקשן בלי הפסקה" to "with_genres=28&without_genres=16&sort_by=popularity.desc&vote_count.gte=800&vote_average.gte=6.4",
+        "יוצאים להרפתקה" to "with_genres=12&sort_by=popularity.desc&vote_count.gte=800&vote_average.gte=6.5",
+        "נוסטלגיה" to "primary_release_date.gte=1985-01-01&primary_release_date.lte=2005-12-31&sort_by=vote_count.desc&vote_average.gte=6.8",
+    ) else listOf(
+        "אקשן בלי הפסקה" to "with_genres=10759&without_genres=16,10765&sort_by=popularity.desc&vote_count.gte=200&vote_average.gte=6.8",
+        "יוצאים להרפתקה" to "with_genres=10759,10765&without_genres=16&sort_by=popularity.desc&vote_count.gte=200&vote_average.gte=6.8",
+        "נוסטלגיה" to "first_air_date.gte=1988-01-01&first_air_date.lte=2007-12-31&without_genres=10767,10763&sort_by=vote_count.desc&vote_average.gte=7",
+    )
+
+    /** Four of these a day, others tomorrow. */
+    fun moods(k: Kind): List<Pair<String, String>> {
+        val m = "&sort_by=popularity.desc&vote_count.gte=600&vote_average.gte=6.3"
+        val s = "&sort_by=popularity.desc&vote_count.gte=150&vote_average.gte=6.8"
+        return if (k.movies) listOf(
+            "סרט שכל המשפחה תאהב" to "with_genres=10751&without_genres=27$m", "זה באמת קרה" to "with_keywords=9672$m", "השוד המושלם" to "with_keywords=10051$m",
+            "קומדיה רומנטית לערב" to "with_genres=35,10749$m", "לשרוד בכל מחיר" to "with_keywords=10349$m", "קופצים בזמן" to "with_keywords=4379$m",
+            "סוכנים וריגול" to "with_keywords=470$m", "פחות משעה וארבעים" to "with_runtime.gte=70&with_runtime.lte=100&without_genres=16,99$m",
+            "עולם אחרי הסוף" to "with_keywords=4565$m", "מי הרוצח?" to "with_genres=9648,53$m", "ערב אימה" to "with_genres=27$m",
+            "סרט שאפשר לראות עם ההורים" to "with_genres=35,18&without_genres=27,53,80&certification_country=US&certification.lte=PG-13$m",
+            "יקרה או לא יקרה?" to "with_genres=10749,18$m", "צחוק מובטח" to "with_genres=35&without_genres=16,10749$m",
+        ) else listOf(
+            "מתחילים ומסיימים בסוף שבוע" to "with_type=2$s", "קומדיות קצרות לפני השינה" to "with_genres=35&with_runtime.lte=32&without_genres=16$s",
+            "מי הרוצח?" to "with_genres=80,9648$s", "עולמות אחרים" to "with_genres=10765$s", "זה באמת קרה" to "with_keywords=9672$s",
+            "סוכנים וריגול" to "with_keywords=470$s", "דרמות שנכנסות ללב" to "with_genres=18&without_genres=80,10765,9648,16$s",
+            "רוצחים סדרתיים" to "with_keywords=10714$s", "משפחה לא בוחרים" to "with_genres=35,10751&without_genres=16$s",
+            "סדרות אמריקאיות" to "with_origin_country=US&without_genres=16,10767,10763,10764$s",
+            "סדרות בריטיות" to "with_origin_country=GB&without_genres=16,10767,10763,10764$s", "יקרה או לא יקרה?" to "with_keywords=9840&without_genres=16$s",
+        )
+    }
+}
+
+enum class Filter(val emoji: String, val title: String) {
+    israeli("🇮🇱", "ישראלי"), dubbed("🎙️", "מדובבים"), comedy("😂", "קומדיה"), horror("👻", "אימה"), action("💥", "אקשן"), thriller("😱", "מתח"),
+    crime("🕵️", "פשע"), romance("❤️", "רומנטי"), scifi("🚀", "מדע בדיוני"), animation("🎨", "אנימציה"), anime("🍥", "אנימה"), family("🏡", "משפחה"),
+    drama("🎭", "דרמה"), adventure("🗺️", "הרפתקאות"), war("🪖", "מלחמה"), documentary("🎥", "דוקו"), fresh("🔥", "חדשים"), classic("📼", "קלאסיקות"), short("⏱️", "קצרים");
+
+    fun query(k: Kind): String {
+        val m = k.movies
+        val floor = if (m) "&sort_by=popularity.desc&vote_count.gte=400&vote_average.gte=6.3" else "&sort_by=popularity.desc&vote_count.gte=120&vote_average.gte=6.8"
+        fun g(a: Int, b: Int) = "with_genres=${if (m) a else b}$floor"
+        return when (this) {
+            israeli -> Catalog.israeliKnown
+            dubbed -> if (m) "with_genres=16&with_companies=3|6125|521|6704|2251|9383&sort_by=popularity.desc&vote_count.gte=300"
+                else "with_genres=16&with_networks=54|13|44&sort_by=popularity.desc&vote_count.gte=30"
+            comedy -> g(35, 35)
+            horror -> if (m) "with_genres=27&sort_by=popularity.desc&vote_count.gte=300&vote_average.gte=6" else "with_keywords=315058$floor"
+            action -> g(28, 10759); thriller -> g(53, 9648); crime -> g(80, 80)
+            romance -> if (m) "with_genres=10749$floor" else "with_keywords=9840$floor"
+            scifi -> g(878, 10765); animation -> g(16, 16)
+            anime -> "with_keywords=210024$floor"
+            family -> g(10751, 10751); drama -> g(18, 18); adventure -> g(12, 10759); war -> g(10752, 10768)
+            documentary -> if (m) "with_genres=99&sort_by=popularity.desc&vote_count.gte=60&vote_average.gte=6.8" else "with_genres=99&sort_by=popularity.desc&vote_count.gte=30&vote_average.gte=7"
+            fresh -> if (m) "primary_release_date.gte=${day(-300)}&sort_by=popularity.desc&vote_count.gte=80&vote_average.gte=6"
+                else "first_air_date.gte=${day(-300)}&sort_by=popularity.desc&vote_count.gte=30&vote_average.gte=6.5"
+            classic -> if (m) "primary_release_date.lte=1999-12-31&sort_by=vote_count.desc&vote_average.gte=7" else "first_air_date.lte=2004-12-31&sort_by=vote_count.desc&vote_average.gte=7.5"
+            short -> if (m) "with_runtime.gte=60&with_runtime.lte=98&sort_by=popularity.desc&vote_count.gte=400&vote_average.gte=6.4" else "with_runtime.gte=10&with_runtime.lte=32$floor"
+        }
+    }
+}

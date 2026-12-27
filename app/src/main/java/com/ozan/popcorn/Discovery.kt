@@ -1,0 +1,210 @@
+package com.ozan.popcorn
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/** Builds the shelves of the discovery page and of the services' pages. */
+object Discovery {
+    private val providers = HashMap<Kind, List<JSONObject>>()
+
+    private suspend fun offers(k: Kind): List<JSONObject> = providers[k] ?: (Tmdb.get("/watch/providers/${k.tmdb}?watch_region=US")?.optJSONArray("results")?.objects() ?: emptyList())
+        .also { if (it.isNotEmpty()) providers[k] = it }
+
+    /** What the service offers, and its logo. */
+    private suspend fun lookup(id: String, k: Kind): Pair<String, String?> {
+        val s = Catalog.services[id]!!
+        val found = offers(k).filter { it.optInt("provider_id") in s.ids || it.optString("provider_name").lowercase() in s.names }
+        val ids = found.map { it.optInt("provider_id") }.ifEmpty { s.ids }
+        return "watch_region=US&with_watch_monetization_types=flatrate&with_watch_providers=${ids.joinToString("|")}" to found.firstNotNullOfOrNull { it.text("logo_path") }
+    }
+
+    suspend fun logos(): Map<String, String?> = Catalog.hubs.associate { it.id to lookup(it.id, Kind.MOVIE).second }
+
+    suspend fun hot(k: Kind) = Tmdb.list("/trending/${k.tmdb}/day", k).take(10)
+
+    // MARK: rankings
+
+    /** The top ten a service publishes itself. The free key allows 1,000 questions a month, so once a day each. */
+    private suspend fun official(id: String, k: Kind): List<Title> {
+        val (service, country) = Catalog.services[id]?.chart ?: return emptyList()
+        val rails = Kept.of("chart-$id-${k.id}", 24.0) {
+            val body = Net.text("https://api.movieofthenight.com/v4/shows/top?country=$country&service=$service&show_type=${if (k.movies) "movie" else "series"}", mapOf("X-API-Key" to BuildConfig.CHARTS_KEY), keep = 20)
+                ?: return@of emptyList()
+            val list = runCatching { if (body.trimStart().startsWith("[")) JSONArray(body) else JSONObject(body).getJSONArray("shows") }.getOrNull()?.objects() ?: return@of emptyList()
+            val start = "${k.tmdb}/"
+            listOf(Rail("chart", "", list.take(10).withIndex().toList().pmap { (i, s) ->
+                val t = s.text("tmdbId")?.takeIf { it.startsWith(start) }?.removePrefix(start)?.toIntOrNull()
+                if (t == null) null else Tmdb.one(k, t)?.copy(place = i + 1)
+            }.filterNotNull()))
+        }
+        return rails.firstOrNull()?.items ?: emptyList()
+    }
+
+    private suspend fun netflixIsrael(k: Kind) = official("netflix", k).takeIf { it.size >= 5 } ?: Israel.netflix(k)
+
+    /** No published ranking: what is looked at today counts most, then what is on now, then how popular it is. */
+    private suspend fun hotNow(id: String, offer: String, k: Kind): List<Title> = coroutineScope {
+        val now = if (k.movies) "primary_release_date.gte=${day(-240)}&primary_release_date.lte=${day(0)}&vote_count.gte=10&sort_by=popularity.desc"
+            else "air_date.gte=${day(-30)}&air_date.lte=${day(8)}&first_air_date.lte=${day(0)}&without_genres=10763,10767&vote_count.gte=3&sort_by=popularity.desc"
+        val ranks = async { (1..5).pmap { Tmdb.list("/trending/${k.tmdb}/day?page=$it", k) }.flatten().mapIndexed { i, t -> t.key to i }.toMap() }
+        val fresh = async { Tmdb.two(k, "$offer&$now") }
+        val own = async { if (k.movies) emptyList() else Tmdb.discover(k, "with_networks=${Catalog.services[id]!!.networks}&$now") }
+        val old = Tmdb.two(k, "$offer&sort_by=popularity.desc&vote_count.gte=20")
+        val new = fresh.await() + own.await(); val isNew = new.map { it.key }.toSet(); val place = ranks.await()
+        val all = (new + old).distinctBy { it.key }; val most = max(1.0, all.maxOfOrNull { it.popularity } ?: 1.0)
+        all.sortedByDescending { t -> (place[t.key]?.let { 3 * (1 - it / 100.0) } ?: 0.0) + (if (t.key in isNew) 1.5 else 0.0) + sqrt(t.popularity / most) }
+            .take(10).mapIndexed { i, t -> t.copy(place = i + 1) }
+    }
+
+    // MARK: the home page
+
+    private class Plan(val id: String, val shelf: String, val title: String, val query: String, val logo: String? = null)
+
+    /** The common shelves come first and are shown at once; `show` is called again when the personal ones are ready. */
+    suspend fun home(k: Kind, show: suspend (List<Rail>) -> Unit) {
+        val name = "home-${k.id}"
+        val old = Kept.get(name)
+        if (old != null) { show(old.second); if (old.first < 6 && stamps[k] == Store.stamp) return }
+        val stamp = Store.stamp
+        val hot = hot(k); val skip = Taste.hidden(); val used = hot.mapTo(HashSet()) { it.key }
+        if (hot.isEmpty() && Tmdb.get("/configuration") == null) { if (old == null) show(emptyList()); return }
+        val p = Taste.profile()
+        val plans = arrayListOf<Plan>()
+        plans += Plan("top10", "top10", if (k.movies) "10 הסרטים המובילים בנטפליקס ישראל" else "10 הסדרות המובילות בנטפליקס ישראל", "")
+        if (k.movies) plans += Plan("buzz", "buzz", "מדוברים בישראל עכשיו", "")
+        plans += Plan("he", "he", "ישראלי", "")
+        plans += Plan("fresh", "fresh", if (k.movies) "חדשים" else "סדרות חדשות", Filter.fresh.query(k))
+        plans += Plan("best", "best", "הטובים בכל הזמנים", "sort_by=vote_average.desc&vote_count.gte=${if (k.movies) 8000 else 2500}")
+        plans += Plan("gems", "gems", "פנינים נסתרות", if (k.movies) "sort_by=vote_average.desc&vote_count.gte=300&vote_count.lte=1500&vote_average.gte=7.6" else "sort_by=vote_average.desc&vote_count.gte=120&vote_count.lte=600&vote_average.gte=8")
+        for (id in Catalog.services.keys) lookup(id, k).let { (q, logo) -> plans += Plan(id, id, Catalog.services[id]!!.title, q, logo) }
+        val floor = if (k.movies) "vote_count.gte=1000&vote_average.gte=6.5" else "vote_count.gte=250&vote_average.gte=7"
+        listOf(35 to "קומדיה", 28 to "אקשן", 53 to "מתח", 18 to "דרמה", 878 to "מדע בדיוני", 16 to "אנימציה", 27 to "אימה", 80 to "פשע", 12 to "הרפתקאות", 10749 to "רומנטי")
+            .sortedByDescending { p.genres[it.first] ?: 0.0 }.mapNotNull { (g, n) -> (if (k.movies) g else Taste.forSeries(g))?.let { it to n } }.distinctBy { it.first }.take(5)
+            .forEach { (g, n) -> plans += Plan("g$g", "genres", n, "with_genres=$g&sort_by=popularity.desc&$floor") }
+        Catalog.wishes(k).forEachIndexed { i, (t, q) -> plans += Plan("wish$i", "wish", t, q) }
+        val moods = Catalog.moods(k); val today = LocalDate.now().toEpochDay().toInt()
+        for (i in 0 until 4) moods[(today * 4 + i) % moods.size].let { (t, q) -> plans += Plan("mood$i", "moods", t, q) }
+        val sorted = plans.sortedBy { Catalog.order.indexOf(it.shelf) }
+
+        val got = sorted.pmap { plan ->
+            when (plan.id) {
+                "top10" -> netflixIsrael(k) to emptyList()
+                "buzz" -> Israel.buzz() to emptyList()
+                "he" -> Israel.titles(k) to emptyList()
+                in Catalog.services -> {
+                    val chart = if (plan.id == "netflix") emptyList() else official(plan.id, k)
+                    (if (chart.size >= 5) chart else hotNow(plan.id, plan.query, k)) to Tmdb.discover(k, plan.query + "&sort_by=popularity.desc&vote_count.gte=20")
+                }
+                else -> Tmdb.two(k, plan.query) to emptyList()
+            }
+        }
+        val rails = arrayListOf<Rail>()
+        if (hot.isNotEmpty()) rails += Rail("hot", "פופולרי היום", hot.mapIndexed { i, t -> t.copy(place = i + 1) }, shelf = "hot", ranked = true)
+        // Every title stands once on the page: whoever comes first keeps it. A ranking is always shown whole.
+        for ((plan, lists) in sorted.zip(got)) {
+            val (items, more) = lists
+            if (plan.id == "top10" || plan.id in Catalog.services) {
+                if (items.size < 4) continue
+                val keys = items.map { it.key }.toSet(); used += keys
+                val rest = more.filter { it.key !in skip && it.key !in used }.take(10); used += rest.map { it.key }
+                val title = if (plan.id == "top10") plan.title else "${if (k.movies) "הסרטים החמים" else "הסדרות החמות"} ב-${ltr(plan.title)}"
+                rails += Rail(plan.id, title, items + rest, plan.logo, plan.shelf, true)
+            } else {
+                val world = plan.shelf == "wish" || plan.shelf == "moods"
+                val left = items.distinctBy { it.key }.filter { !(world && it.israeli) && it.key !in skip && it.key !in used }.take(18)
+                if (left.size < 4) continue
+                used += left.map { it.key }
+                rails += Rail(plan.id, plan.title, left, shelf = plan.shelf)
+            }
+        }
+        if (rails.size < 4) { if (old == null) show(rails); return }
+        fun arranged(l: List<Rail>) = l.sortedBy { if (it.shelf == "hot") -1 else Catalog.order.indexOf(it.shelf) }
+        if (old == null) show(arranged(rails))
+
+        val liked = Taste.lessons().filter { it.first.kind == k && it.second > 0.2 }
+        if (liked.isNotEmpty()) {
+            val you = Taste.rank(k).filter { it.key !in used }.take(20)
+            if (you.size >= 4) { rails += Rail("you", "נראה לנו שאלה יקלעו לטעמך", you, shelf = "you"); used += you.map { it.key } }
+            for ((t, _) in liked.filter { it.second > 0.6 }.shuffled().take(2)) {
+                val l = Tmdb.list("/${k.tmdb}/${t.tmdb}/recommendations", k).filter { it.key !in skip && it.key !in used }.take(18)
+                if (l.size >= 4) { rails += Rail("like${t.key}", "כי אהבת את ${sided(t.name)}", l, shelf = "like"); used += l.map { it.key } }
+            }
+        }
+        val out = arranged(rails)
+        Kept.put(name, out); stamps[k] = stamp
+        show(out)
+    }
+    private val stamps = HashMap<Kind, Int>().apply { Kind.entries.forEach { put(it, 0) } }
+
+    // MARK: the page of a service or of a brand in it
+
+    /** What a list didn't say itself; where something is said twice, the later one counts. */
+    private fun full(q: String, k: Kind): String {
+        val m = LinkedHashMap<String, String>()
+        "sort_by=popularity.desc&vote_count.gte=${if (k.movies) 60 else 15}&$q".split("&").forEach { p -> p.split("=", limit = 2).let { if (it.size == 2) m[it[0]] = it[1] } }
+        return m.entries.joinToString("&") { "${it.key}=${it.value}" }
+    }
+
+    private suspend fun load(s: JSONObject, offer: String, k: Kind): List<Title> = when {
+        s.has("lists") -> Tmdb.two(k, full(s.getString("lists"), k))
+        s.has("service") -> Tmdb.two(k, full(offer + "&" + s.getString("service").replace("@new", (if (k.movies) "primary_release_date" else "first_air_date") + ".gte=" + day(-540)), k))
+        s.has("sagas") -> if (k.movies) Tmdb.sagas(s.getJSONArray("sagas").strings()) else emptyList()
+        else -> Tmdb.named(s.getJSONArray("titles").strings(), k)
+    }
+
+    suspend fun hub(h: Hub, brand: Brand?, k: Kind): List<Rail> = Kept.of("hub-${h.id}-${brand?.id ?: ""}-${k.id}", 8.0) {
+        val offer = lookup(h.id, k).first
+        val ten: List<Title>; val popular: List<Title>; val title: String; val plans: List<Shelf>
+        if (brand != null) {
+            val s = brand.source(k)
+            popular = if (s == null) emptyList() else load(s, offer, k).sortedByDescending { it.popularity }
+            ten = popular.take(10).mapIndexed { i, t -> t.copy(place = i + 1) }
+            title = "המובילים של ${ltr(brand.title)}"
+            plans = brand.shelves.sortedBy { if ((it.kind ?: k) == k) 0 else 1 }
+        } else {
+            popular = Tmdb.two(k, full(offer, k))
+            val chart = if (h.id == "netflix") netflixIsrael(k) else official(h.id, k)
+            ten = if (chart.size >= 5) chart else hotNow(h.id, offer, k)
+            title = "10 " + (if (k.movies) (if (chart.size >= 5) "הסרטים המובילים" else "הסרטים החמים") else (if (chart.size >= 5) "הסדרות המובילות" else "הסדרות החמות")) + " ב-" + ltr(h.title)
+            plans = h.shelves(k)
+        }
+        val got = plans.pmap { load(it.source, offer, it.kind ?: k) }
+        val out = arrayListOf<Rail>()
+        if (ten.isNotEmpty()) out += Rail("ten", title, ten, ranked = true)
+        val used = if (brand == null) ten.mapTo(HashSet()) { it.key } else HashSet()
+        fun rail(id: String, name: String, items: List<Title>, whole: Boolean) {
+            val left = items.distinctBy { it.key }.filter { whole || it.key !in used }.take(if (whole) 40 else 20)
+            if (left.size < if (whole) 1 else if (brand == null) 4 else 3) return
+            if (!whole) used += left.map { it.key }
+            out += Rail(id, name, left)
+        }
+        plans.forEachIndexed { i, s ->
+            val other = s.kind != null && s.kind != k && "סדרות" !in s.title && "סרט" !in s.title
+            rail("s$i", s.title + if (other) (if (k.movies) " · סדרות" else " · סרטים") else "", got[i], s.source.has("sagas") || s.source.has("titles"))
+        }
+        rail("more", if (brand == null) "עוד פופולריים" else "עוד מ-${ltr(brand.title)}", popular, false)
+        out
+    }
+
+    /** The brand's logo, only when the number really belongs to that brand. */
+    suspend fun brandLogo(b: Brand): String? {
+        val (path, word) = b.logo ?: return null
+        if (path.startsWith("movie/")) {
+            return Tmdb.get("/$path?append_to_response=images&include_image_language=en")?.optJSONObject("images")?.optJSONArray("logos")?.objects()
+                ?.mapNotNull { it.text("file_path") }?.firstOrNull { it.endsWith(".png") }
+        }
+        val d = Tmdb.get("/$path") ?: return null
+        return if (d.optString("name").contains(word, true)) d.text("logo_path") else null
+    }
+
+    suspend fun category(f: Filter, k: Kind, page: Int): List<Title> {
+        val no = Store.entries().filter { it.vote == Vote.disliked }.map { it.title.key }.toSet()
+        val list = if (f == Filter.israeli && page == 1) Israel.titles(k) else Tmdb.discover(k, f.query(k), page)
+        return list.filter { it.key !in no }
+    }
+}
