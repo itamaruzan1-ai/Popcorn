@@ -28,6 +28,7 @@ object Catalog {
         "mgm" to Service("MGM+", listOf(34), listOf("mgm+", "mgm plus"), "6219|922", null),
         "paramount" to Service("Paramount+", listOf(2303), listOf("paramount+", "paramount plus", "paramount plus premium", "paramount plus essential"), "4330", "paramount" to "us"),
         "hulu" to Service("Hulu", listOf(15), listOf("hulu"), "453|88", "hulu" to "us"),
+        "peacock" to Service("Peacock", listOf(386, 387), listOf("peacock premium", "peacock premium plus"), "3353", "peacock" to "us"),
     )
 
     fun init(c: Context) {
@@ -51,7 +52,7 @@ object Catalog {
     const val israeliHot = "with_origin_country=IL&with_original_language=he&without_genres=10763,10767&sort_by=popularity.desc&vote_count.gte=8"
 
     val order = listOf("mine", "you", "like", "top10", "buzz", "wish", "moods", "netflix", "apple", "he", "hbo", "fresh", "disney", "mgm",
-        "best", "prime", "paramount", "gems", "again", "hulu", "genres")
+        "best", "prime", "paramount", "gems", "again", "hulu", "peacock", "genres")
 
     fun wishes(k: Kind) = if (k.movies) listOf(
         "אקשן בלי הפסקה" to "with_genres=28&without_genres=16&sort_by=popularity.desc&vote_count.gte=800&vote_average.gte=6.4",

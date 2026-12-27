@@ -63,7 +63,7 @@ object Discovery {
 
     // MARK: the home page
 
-    private val rankings = listOf("top10", "apple", "hbo", "netflix", "disney", "prime", "paramount", "hulu", "mgm")
+    private val rankings = listOf("top10", "apple", "hbo", "netflix", "disney", "prime", "paramount", "hulu", "peacock", "mgm")
 
     /** A shelf of a service, then one of discovery, in turns: two services never stand one after the other. */
     private fun arranged(l: List<Rail>): List<Rail> {
