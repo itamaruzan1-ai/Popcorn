@@ -99,6 +99,9 @@ object Discovery {
 
     private class Plan(val id: String, val shelf: String, val title: String, val query: String, val logo: String? = null)
 
+    /** A name in Hebrew or in Latin letters: the world's lists of what is coming are full of others. */
+    private fun readable(t: Title) = Regex("[A-Za-z\\p{InHebrew}]").containsMatchIn(t.name)
+
     /** The common shelves come first and are shown at once; `show` is called again when the personal ones are ready. */
     suspend fun home(k: Kind, show: suspend (List<Rail>) -> Unit) {
         val name = "home-${k.id}"
@@ -153,7 +156,7 @@ object Discovery {
                 rails += Rail(plan.id, title, items + rest, plan.logo, plan.shelf, true)
             } else {
                 val world = plan.shelf == "wish" || plan.shelf == "moods"
-                val left = items.distinctBy { it.key }.filter { (plan.id != "soon" || (it.date ?: "") > day(0)) && (plan.id != "athome" || it.backdrop != null) && !(world && it.israeli) && it.key !in skip && it.key !in used }.take(18)
+                val left = items.distinctBy { it.key }.filter { (plan.id != "soon" || (it.date ?: "") > day(0) && readable(it)) && (plan.id != "athome" || it.backdrop != null && readable(it) && (!k.movies || (it.date ?: "") > day(-500))) && !(world && it.israeli) && it.key !in skip && it.key !in used }.take(18)
                 if (left.size < 4) continue
                 used += left.map { it.key }
                 rails += Rail(plan.id, plan.title, left, shelf = plan.shelf)
