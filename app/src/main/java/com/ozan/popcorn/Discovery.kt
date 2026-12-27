@@ -46,8 +46,8 @@ object Discovery {
     }
 
     /** What everyone grew up on, dubbed; by popularity alone the shows for toddlers win. One a day. The same as in the phone's app. */
-    private val dubbedMovies = listOf("2Biv1mSzaaxWOqvcnDZn4GcYEAb", "oPpSTw2TOU2alLe9QqvKHQpVjgp", "wXsQvli6tWqja51pYxXNG1LFIGV", "tyVAGH1vw9JDgxPyTUQPn91nIYc", "2XSeKDmIa2KxaiJy4J9e8FrIZhk", "tPaurpIUskVji5vwV0dhy9pq4Vs", "qdthf9WrRDSaIkGVQGhhJ9pz1hn", "sd4xN5xi8tKRPrJOWwNiZEile7f", "nenJjvfe2Eq8uBMXFJnWj5mw4bi", "59vDC1BuEQvti24OMr0ZvtAK6R1", "c7VbRPlev1bRfKvTxr98erw5T7B", "lxwzY9vNwjDgxWKt3zZ6zcU6rEJ")
-    private val dubbedShows = listOf("f3f5OzzYd8m3zN47DAjKs0sbx00", "gzoDeOxJ1mvtoBQdk94l5HzVil2", "5MWFjQ3NuNtNeOE9FdrVLeNMNPs", "1MGc21HqzKlXCoFA1FJv4VL0fJK", "l0XvAI856XdyDYEfr1njztjH7u0", "eIRe2cNOhvwPPtGDjFVEXGaMkVg", "pDT10nmEBz9RYCV0chJLniLfT5D", "kU98MbVVgi72wzceyrEbClZmMFe", "gbmN2y9Dqm6XKEev1kd8GkGLLn", "d8rse1RgMzXwmZvBpDvcG1VUO2Y", "s1Kr1RntP2b8MdUKTYJxNmcVEBP", "tZq2fV8nmbVcjB7jEAh9Trog0P7", "gmO3aezFgDcrhcymhNSJLGZ3CT")
+    private val dubbedMovies = listOf("2Biv1mSzaaxWOqvcnDZn4GcYEAb", "mikmak-movie", "wXsQvli6tWqja51pYxXNG1LFIGV", "tyVAGH1vw9JDgxPyTUQPn91nIYc", "2XSeKDmIa2KxaiJy4J9e8FrIZhk", "tPaurpIUskVji5vwV0dhy9pq4Vs", "qdthf9WrRDSaIkGVQGhhJ9pz1hn", "sd4xN5xi8tKRPrJOWwNiZEile7f", "nenJjvfe2Eq8uBMXFJnWj5mw4bi", "59vDC1BuEQvti24OMr0ZvtAK6R1", "c7VbRPlev1bRfKvTxr98erw5T7B", "lxwzY9vNwjDgxWKt3zZ6zcU6rEJ")
+    private val dubbedShows = listOf("f3f5OzzYd8m3zN47DAjKs0sbx00", "gzoDeOxJ1mvtoBQdk94l5HzVil2", "5MWFjQ3NuNtNeOE9FdrVLeNMNPs", "mikmak-series", "l0XvAI856XdyDYEfr1njztjH7u0", "eIRe2cNOhvwPPtGDjFVEXGaMkVg", "pDT10nmEBz9RYCV0chJLniLfT5D", "kU98MbVVgi72wzceyrEbClZmMFe", "gbmN2y9Dqm6XKEev1kd8GkGLLn", "d8rse1RgMzXwmZvBpDvcG1VUO2Y", "s1Kr1RntP2b8MdUKTYJxNmcVEBP", "tZq2fV8nmbVcjB7jEAh9Trog0P7", "gmO3aezFgDcrhcymhNSJLGZ3CT")
 
     /** Titles the owner asked to meet on the Israeli card, among the ones that lead the Israeli page. */
     private val askedMovies = listOf(847414 to "jgPHXzduoImfEH46FbA8o8eMhgn", 10580 to "A7lbu014Gfr5dhohXP79fg72VkO", 1568027 to "3mWDbDn7piiznyEDysEHMGeJldI")
@@ -77,7 +77,7 @@ object Discovery {
             val first = number % r.items.size; val turned = r.items.drop(first) + r.items.take(first)
             val t = turned.firstOrNull { it.key !in taken } ?: turned.first(); taken += t.key
             r.id to t.backdrop
-        } + (Filter.dubbed.name to "/${dubbed[number % dubbed.size]}.jpg")
+        } + (Filter.dubbed.name to dubbed[number % dubbed.size].let { if (it.startsWith("mikmak")) "file:///android_asset/covers/$it.jpg" else "/$it.jpg" })
     }
 
     // MARK: rankings

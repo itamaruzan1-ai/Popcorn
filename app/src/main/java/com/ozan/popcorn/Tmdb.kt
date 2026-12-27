@@ -42,7 +42,7 @@ object Net {
 object Tmdb {
     private val gate = Semaphore(16)        // gentle with the streamer and with TMDB
 
-    fun image(path: String?, size: String): String? = path?.let { if (it.startsWith("http")) it else "https://image.tmdb.org/t/p/$size$it" }
+    fun image(path: String?, size: String): String? = path?.let { if (it.startsWith("http") || it.startsWith("file:")) it else "https://image.tmdb.org/t/p/$size$it" }
 
     suspend fun get(path: String): JSONObject? = gate.withPermit {
         val key = BuildConfig.TMDB_KEY
