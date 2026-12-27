@@ -36,9 +36,18 @@ fun Title.facts(vararg more: String?) = (listOf(if (rating > 0 && votes > 10) "�
 /** A grid of posters, or shelves, with a word in the middle while there is nothing. */
 class Waiting(a: MainActivity) : LinearLayout(a) {
     private val text = a.label(17f, DIM, R.font.rubik_medium, 3).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; gravity = Gravity.CENTER }
-    private val picture = ImageView(a).apply { setImageResource(R.drawable.bucket) }
-    init { orientation = VERTICAL; gravity = Gravity.CENTER; addView(picture, LayoutParams(dp(84), dp(100))); addView(text, LayoutParams(WRAP, WRAP).apply { topMargin = dp(16) }); isFocusable = false }
-    fun say(s: String) { text.text = s; visibility = View.VISIBLE }
+    private val popping = PopcornView(a)
+    private val empty = ImageView(a).apply { setImageResource(R.drawable.bucket_empty); visibility = View.GONE }
+    init {
+        orientation = VERTICAL; gravity = Gravity.CENTER; isFocusable = false; visibility = View.GONE
+        addView(popping, LayoutParams(WRAP, WRAP)); addView(empty, LayoutParams(dp(165), WRAP).apply { setMargins(0, 0, 0, dp(8)) })
+        empty.adjustViewBounds = true
+        addView(text, LayoutParams(WRAP, WRAP).apply { topMargin = dp(14) })
+    }
+    /** Something is on its way. */
+    fun say(s: String) { text.text = s; popping.visibility = View.VISIBLE; empty.visibility = View.GONE; visibility = View.VISIBLE; popping.invalidate() }
+    /** There is nothing, and nothing is coming. */
+    fun nothing(s: String) { text.text = s; popping.visibility = View.GONE; empty.visibility = View.VISIBLE; visibility = View.VISIBLE }
     fun gone() { visibility = View.GONE }
 }
 
@@ -61,6 +70,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
 
     override val view = FrameLayout(a).apply {
         addView(backdrop, FrameLayout.LayoutParams(dp(700), dp(394), Gravity.TOP or Gravity.LEFT))
+        addView(View(a).apply { background = Glow(null, 0.8f) }, FrameLayout.LayoutParams(MATCH, MATCH))
         addView(LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; setPaddingRelative(dp(48), dp(74), 0, 0)
             addView(name, LinearLayout.LayoutParams(dp(520), WRAP)); addView(meta, LinearLayout.LayoutParams(dp(520), WRAP).apply { topMargin = dp(4) })
@@ -69,7 +79,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(224) })
         addView(LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(20), dp(48), dp(12)); clipChildren = false; clipToPadding = false
-            addView(ImageView(a).apply { setImageResource(R.drawable.bucket) }, LinearLayout.LayoutParams(dp(30), dp(36)).apply { marginEnd = dp(8) })
+            addView(ImageView(a).apply { setImageResource(R.drawable.bucket_small) }, LinearLayout.LayoutParams(dp(34), dp(42)).apply { marginEnd = dp(8) })
             addView(a.label(20f, CREAM, R.font.rubik_black).apply { text = "פופקורן" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(26) })
             fun add(v: View) = addView(v, LinearLayout.LayoutParams(WRAP, dp(38)).apply { marginEnd = dp(10) })
             kinds.values.forEach(::add)
@@ -82,8 +92,14 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         if (!first) { build(); refresh(); return }
         kinds.forEach { (k, v) -> v.isSelected = k == kind }
         waiting.say("מחמם את הפופקורן…")
-        scope.launch { logos = withContext(Dispatchers.IO) { Discovery.logos() }; if (rails.isNotEmpty()) build() }
+        lookLogos()
         refresh()
+    }
+
+    /** Also once the lists are here: at the start there may have been no network yet. */
+    private fun lookLogos() {
+        if (logos.values.any { it != null }) return
+        scope.launch { logos = withContext(Dispatchers.IO) { Discovery.logos() }; if (rails.isNotEmpty()) build() }
     }
 
     private fun choose(k: Kind) {
@@ -110,6 +126,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
                             return@withContext
                         }
                         waiting.gone(); build()
+                        if (fresh) lookLogos()
                         if (a.top === this@HomeScreen && (fresh || a.currentFocus == null)) grid.requestFocus()
                         if (fresh) list.first().items.firstOrNull()?.let(::hero)
                     }
@@ -198,7 +215,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
             val marks = async(Dispatchers.IO) { if (brand == null) hub.brands.pmap { it.id to Discovery.brandLogo(it) }.toMap() else emptyMap() }
             rails = withContext(Dispatchers.IO) { Discovery.hub(hub, brand, k) }
             brandLogos = marks.await()
-            if (rails.isEmpty()) return@launch waiting.say("אין כאן כלום כרגע")
+            if (rails.isEmpty()) return@launch waiting.nothing("אין כאן כלום כרגע")
             waiting.gone(); build()
             if (a.top === this@HubScreen) grid.requestFocus()
         }
@@ -238,7 +255,7 @@ class ShelvesScreen(a: MainActivity, private val name: String, private val kind:
         waiting.say("אוסף את מה שישראל רואה…")
         scope.launch {
             rails = withContext(Dispatchers.IO) { Israel.rails(kind) }
-            if (rails.all { it.items.isEmpty() }) return@launch waiting.say("אין חיבור כרגע")
+            if (rails.all { it.items.isEmpty() }) return@launch waiting.nothing("אין חיבור כרגע")
             waiting.gone(); adapter.submit(rails.map { it.row() }); grid.requestFocus()
         }
     }
@@ -264,7 +281,7 @@ class MineScreen(a: MainActivity) : Screen(a), Actions {
         val seen = Store.allSeen()
         rows += Kind.entries.mapNotNull { k -> seen.filter { it.kind == k }.take(60).map { Item.Poster(it) }.takeIf { it.isNotEmpty() }?.let { Row.Shelf("seen-${k.id}", "ראיתי · ${k.title}", it) } }
         adapter.submit(rows)
-        if (rows.isEmpty()) waiting.say("הרשימה עוד ריקה.\nבעמוד של סרט או סדרה בוחרים \"לרשימה\" או \"אהבתי\".") else { waiting.gone(); if (first || !grid.hasFocus()) grid.requestFocus() }
+        if (rows.isEmpty()) waiting.nothing("הרשימה עוד ריקה.\nבעמוד של סרט או סדרה בוחרים \"לרשימה\" או \"אהבתי\".") else { waiting.gone(); if (first || !grid.hasFocus()) grid.requestFocus() }
     }
     override fun click(item: Item) { if (item is Item.Poster) title(item.title) }
     override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) }
@@ -302,7 +319,7 @@ class CategoryScreen(a: MainActivity, private val filter: Filter, private val ki
             page += 2; busy = false; over = list.isEmpty()
             val first = items.itemCount == 0
             items.submit((items.items + list.map { Item.Poster(it.copy(place = null)) }).distinctBy { it.id })
-            if (items.itemCount == 0) waiting.say("לא הצלחתי לטעון") else { waiting.gone(); if (first) grid.requestFocus() }
+            if (items.itemCount == 0) waiting.nothing("לא הצלחתי לטעון") else { waiting.gone(); if (first) grid.requestFocus() }
         }
     }
     override fun click(item: Item) { if (item is Item.Poster) title(item.title) }
@@ -313,6 +330,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
     private val items = ItemsAdapter(this)
     private val grid = posterGrid(a, items)
     private val note = a.label(16f, DIM, R.font.rubik_medium)
+    private val waiting = Waiting(a)
     private var job: Job? = null
     private val keyboard get() = a.getSystemService(InputMethodManager::class.java)
     private val field = EditText(a).apply {
@@ -335,7 +353,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
             addView(field, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(12) }); addView(a.pill("חיפוש בקול") { a.listen() }, LinearLayout.LayoutParams(WRAP, dp(38)))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
         addView(note, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(48), dp(8), dp(48), 0) })
-        addView(grid, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        addView(FrameLayout(a).apply { clipChildren = false; addView(grid, FrameLayout.LayoutParams(MATCH, MATCH)); addView(waiting, FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(36) }) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
     }
 
     override fun shown(first: Boolean) {
@@ -349,6 +367,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
     private fun search(q: String) {
         job?.cancel()
         if (q.length < 2) {
+            waiting.gone()
             val list = (Store.recents().map { it.title } + Store.wanted()).distinctBy { it.key }.take(30)
             note.text = if (list.isEmpty()) "" else "פתחת לאחרונה, והרשימה שלך"
             items.reset(list.map { Item.Poster(it) })
@@ -358,7 +377,8 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
             delay(280)
             val list = withContext(Dispatchers.IO) { Tmdb.search(q) }
             items.reset(list.map { Item.Poster(it) })
-            note.text = if (list.isEmpty()) "לא מצאתי \"$q\"" else "תוצאות עבור \"$q\""
+            note.text = if (list.isEmpty()) "" else "תוצאות עבור \"$q\""
+            if (list.isEmpty()) waiting.nothing("לא מצאתי \"$q\"") else waiting.gone()
         }
     }
     override fun click(item: Item) { if (item is Item.Poster) title(item.title) }
@@ -405,6 +425,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
     }
     override val view = FrameLayout(a).apply {
         addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
+        addView(View(a).apply { background = Glow(null, 0.55f) }, FrameLayout.LayoutParams(MATCH, MATCH))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
@@ -540,6 +561,7 @@ class EpisodeScreen(a: MainActivity, private val t: Title, private var e: Episod
 
     override val view = FrameLayout(a).apply {
         addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
+        addView(View(a).apply { background = Glow(null, 0.55f) }, FrameLayout.LayoutParams(MATCH, MATCH))
         addView(LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(20), dp(48), dp(44))
             addView(where, LinearLayout.LayoutParams(dp(560), WRAP)); addView(name, LinearLayout.LayoutParams(dp(560), WRAP).apply { topMargin = dp(4) })

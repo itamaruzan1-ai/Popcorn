@@ -45,7 +45,7 @@ private class Diff<T : Any>(val a: List<T>, val b: List<T>, val id: (T) -> Strin
 
 /** The sign of what you already saw. */
 fun Context.eyeBadge() = ImageView(this).apply {
-    setImageResource(R.drawable.ic_eye); background = rounded(0xCC0E0A1A.toInt(), dp(14).toFloat()); setPadding(dp(5), dp(5), dp(5), dp(5)); visibility = View.GONE
+    setImageResource(R.drawable.ic_eye); background = rounded(0xCC12021E.toInt(), dp(14).toFloat()); setPadding(dp(5), dp(5), dp(5), dp(5)); visibility = View.GONE
 }
 
 interface Actions {

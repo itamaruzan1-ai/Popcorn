@@ -20,11 +20,11 @@ import androidx.core.content.res.ResourcesCompat
 import coil.dispose
 import coil.load
 
-val NIGHT = Color.parseColor("#0E0A1A")
+val NIGHT = Color.parseColor("#12021E")
 val CREAM = Color.parseColor("#FFF4DF")
 val CORN = Color.parseColor("#FFC64B")
 val DIM = Color.parseColor("#B8AFCB")
-val CARD = Color.parseColor("#221A38")
+val CARD = Color.parseColor("#26123C")
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -60,7 +60,7 @@ fun Context.pill(text: String, click: (TextView) -> Unit) = label(15f, CREAM, R.
     setPadding(dp(18), 0, dp(18), 0); minHeight = dp(38); height = dp(38); isClickable = true
     background = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(19).toFloat()))
-        addState(intArrayOf(android.R.attr.state_selected), rounded(Color.parseColor("#3D2F66"), dp(19).toFloat()))
+        addState(intArrayOf(android.R.attr.state_selected), rounded(Color.parseColor("#54207E"), dp(19).toFloat()))
         addState(intArrayOf(), rounded(Color.parseColor("#26FFFFFF"), dp(19).toFloat()))
     }
     setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(NIGHT, CORN, CREAM)))
@@ -86,8 +86,8 @@ class Backdrop(c: Context, private val size: String) : FrameLayout(c) {
     init {
         layers.forEach { addView(it, LayoutParams(MATCH, MATCH)) }
         // The words are on the right, so that side and the foot are dark.
-        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(NIGHT, 0xE60E0A1A.toInt(), 0x400E0A1A, 0x260E0A1A)) }, LayoutParams(MATCH, MATCH))
-        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(NIGHT, 0xCC0E0A1A.toInt(), 0x000E0A1A, 0x000E0A1A)) }, LayoutParams(MATCH, MATCH))
+        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(NIGHT, 0xE612021E.toInt(), 0x4012021E, 0x2612021E)) }, LayoutParams(MATCH, MATCH))
+        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(NIGHT, 0xCC12021E.toInt(), 0x0012021E, 0x0012021E)) }, LayoutParams(MATCH, MATCH))
     }
     fun show(path: String?) {
         if (path == now) return
