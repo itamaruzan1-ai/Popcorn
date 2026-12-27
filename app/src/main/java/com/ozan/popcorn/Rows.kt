@@ -49,7 +49,7 @@ sealed interface Row {
 
 fun Rail.row() = Row.Shelf(id, title, when (shelf) {
     "athome" -> items.map { Item.Wide(it, it.genreLine(), true) }
-    "soon" -> items.map { Item.Poster(it, label = dateText(it.date) ?: "בקרוב") }
+    "soon" -> items.map { Item.Poster(it, label = soonText(it.date) ?: "בקרוב") }
     else -> items.mapIndexed { i, t -> Item.Poster(t, ranked && i < 10 && t.place != null) }
 }, logo)
 

@@ -16,6 +16,19 @@ private val weekdays = listOf("שני", "שלישי", "רביעי", "חמישי"
 fun dateText(s: String?): String? = s?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     ?.let { "${it.dayOfMonth} ב${months[it.monthValue - 1]}" + if (it.year > LocalDate.now().year + 1) " ${it.year}" else "" }
 
+/** "מחר", "בעוד יומיים", up to "בעוד שבוע". Further than that, the date. */
+fun soonText(s: String?): String? {
+    val day = s?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    return when (val left = day.toEpochDay() - LocalDate.now().toEpochDay()) {
+        0L -> "היום"
+        1L -> "מחר"
+        2L -> "בעוד יומיים"
+        in 3L..6L -> "בעוד $left ימים"
+        7L -> "בעוד שבוע"
+        else -> dateText(s)
+    }
+}
+
 /** What is new about a title. `label` stands at the foot of a leading poster, `line` above the name. */
 data class News(val label: String = "", val line: String = "")
 
@@ -63,7 +76,7 @@ object Novelty {
         if (k.movies) {
             // What matters is when it can be seen at home, not in the cinemas.
             val (out, next) = atHome(d.optJSONObject("release_dates") ?: return null)
-            return if (out) null else dateText(next)?.let { "לצפייה בבית מ-$it" } ?: if ((age(d.text("release_date")) ?: 999) < 120) "בקרוב לצפייה בבית" else null
+            return if (out) null else soonText(next)?.let { "לצפייה בבית " + if (it == dateText(next)) "מ-$it" else it } ?: if ((age(d.text("release_date")) ?: 999) < 120) "בקרוב לצפייה בבית" else null
         }
         val next = d.optJSONObject("next_episode_to_air") ?: return null
         val date = next.text("air_date") ?: return null
