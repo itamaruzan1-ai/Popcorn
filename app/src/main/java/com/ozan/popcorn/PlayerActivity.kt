@@ -254,7 +254,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         facts.text = s.source?.let { x -> listOfNotNull(x.addon, x.facts.quality, x.facts.hdr, if (x.facts.imax) "IMAX" else null, x.facts.sound, if (x.facts.dub) "מדובב" else null, x.bytes?.let(::weight)).joinToString("  ·  ", transform = ::sided) } ?: ""
         when (s.stage) {
             Stage.LOOKING -> { uncover(false); ways.visibility = View.GONE; waiting.say(if (s.tried > 0) "מחפש מקור אחר…" else "מחפש מקורות…") }
-            Stage.STARTING -> { uncover(false); ways.visibility = View.GONE; waiting.say(if (s.tried > 1) "מנסה מקור אחר…" else "מתחילים…") }
+            Stage.STARTING -> { uncover(false); ways.visibility = View.GONE; waiting.say(s.way ?: if (s.tried > 1) "מנסה מקור אחר…" else "מתחילים…") }
             Stage.CHOOSING -> { uncover(false); waiting.say("בחירת מקור"); if (panel.visibility != View.VISIBLE) sources() }
             Stage.TROUBLE -> { uncover(false); waiting.nothing(s.trouble); ways.visibility = View.VISIBLE; ways.getChildAt(1).visibility = if (s.sources.isEmpty()) View.GONE else View.VISIBLE; if (panel.visibility != View.VISIBLE) ways.getChildAt(0).requestFocus() }
             Stage.ON -> { uncover(true); beat() }
@@ -421,8 +421,11 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private fun sounds() {
         val s = sitting ?: return
         panel("שמע", true) {
+            val unsaid = { t: Inner -> t.language.isEmpty() || t.language == "und" }
+            if (s.isDubbed) entry("דיבוב לעברית", listOfNotNull(s.source?.facts?.quality, s.source?.addon).joinToString(" · "), true) { closePanel() }
             if (s.isDubbed) entry("חזרה לשמע המקורי") { closeQuietly(); s.playUndubbed() } else s.dubbed?.let { d -> entry("דיבוב לעברית", listOfNotNull(d.facts.quality, d.addon).joinToString(" · ")) { closeQuietly(); s.playDubbed() } }
-            s.sounds.forEach { t -> entry(Tongue.name(t.language), t.name, t.on) { s.pick(t, true) } }
+            // One track that doesn't say its language, in a dubbed file: the line above says it all.
+            if (!(s.isDubbed && s.sounds.size == 1 && unsaid(s.sounds[0]))) s.sounds.forEachIndexed { i, t -> entry(if (!unsaid(t)) Tongue.name(t.language) else if (s.sounds.size == 1) "פס הקול של הסרטון" else "פס קול ${i + 1}", t.name, t.on) { s.pick(t, true) } }
         }
     }
 

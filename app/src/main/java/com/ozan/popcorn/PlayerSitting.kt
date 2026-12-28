@@ -79,6 +79,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     var sources: List<Source> = emptyList(); private set
     var pending = 0; private set
     var tried = 0; private set
+    /** What the owner asked for, said while it loads. It isn't "another try". */
+    var way: String? = null; private set
     var source: Source? = null; private set
     var inners: List<Inner> = emptyList(); private set
     var sounds: List<Inner> = emptyList(); private set
@@ -289,6 +291,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun play(s: Source, from: Double? = null, chosen: Boolean = false, keepWay: Boolean = false) {
         val at = from ?: if (stage == Stage.ON || stage == Stage.STARTING) time else Store.spot(title, episode)
         if (source != s || stage == Stage.ON) tried++
+        way = null
         ownChoice = chosen || (ownChoice && source == s); soundSet = false; begunAt = at; begun = now; measured = 0; speed = 0.0; stalls.clear(); length = 0.0; held = null
         if (!keepWay) hls = (s.filename ?: s.url).substringBefore('?').endsWith(".m3u8", true) || ".m3u8" in s.url
         source = s; stage = Stage.STARTING; waiting = true; inners = emptyList(); sounds = emptyList()
@@ -532,11 +535,11 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private var undubbed: Source? = null
     /** The best dubbed file of exactly this film or episode. Only when its own name says so, and never for what was made in Hebrew. */
     val dubbed: Source? get() = if (original == "he") null else Addons.usable.filter { it.kind == AddonKind.telegram && it.address in checked }.map { it.address }.toSet().takeIf { it.isNotEmpty() }?.let { pick(Step(it, true), sure = true) }
-    fun playDubbed() { val s = dubbed ?: return; undubbed = source; ui.say("עובר לדיבוב בעברית"); chosenWords = false; own(null, false); take(s) }
+    fun playDubbed() { val s = dubbed ?: return; undubbed = source; chosenWords = false; own(null, false); take(s); way = "עובר לדיבוב עברי…"; ui.changed() }
     fun playUndubbed() {
         val there = undubbed?.takeIf { u -> u.id !in failed && sources.any { it.id == u.id } }
         val s = there ?: Step.plan(Addons.usable.map { it.address to it.kind }, SourceRule.auto, Prefs.lead(israeli, series), Prefs.smart, null).firstNotNullOfOrNull { pick(it, dubs = false) } ?: return ui.say("לא נמצא מקור עם השמע המקורי")
-        ui.say("חוזר לשמע המקורי"); take(s)
+        take(s); way = "חוזר לשמע המקורי…"; ui.changed()
     }
 
     /** For the phone. */
