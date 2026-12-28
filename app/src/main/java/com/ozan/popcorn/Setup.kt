@@ -68,8 +68,8 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             text("הנגן", 18f, CREAM, R.font.rubik_bold, 18)
             keys(choice("פרק הבא לבד", "autoNext", true), choice("תמיד בשמע המקורי", "originalSound", true), choice("סנכרון כתוביות", "autoSync", true))
             keys(choice("התאמת קצב התמונה לסרט", "matchRate", false), choice("תעדוף מקורות חכם", "smartSources", true))
-            text("פופקורן · גרסה ${ltr(BuildConfig.VERSION_NAME)}", 13f, DIM, top = 16)
         }
+        text("פופקורן · גרסה ${ltr(BuildConfig.VERSION_NAME)}", 13f, DIM, top = 16)
         val all = ArrayList<View>(); fun walk(v: View) { if (v.isFocusable) all += v else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
         walk(body); (all.firstOrNull { focus != null && (it as? TextView)?.text?.startsWith(focus) == true } ?: all.firstOrNull())?.requestFocus()
     }
