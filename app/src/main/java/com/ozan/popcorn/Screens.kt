@@ -446,7 +446,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         addView(meta, LinearLayout.LayoutParams(dp(640), WRAP).apply { topMargin = dp(12) }); addView(story, LinearLayout.LayoutParams(dp(540), WRAP).apply { topMargin = dp(8) })
         addView(LinearLayout(a).apply {
             clipChildren = false
-            listOf(play, want, liked, seen, no, trailer, a.pill("Nuvio", R.drawable.ic_out) { Nuvio.open(a, t) }).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
+            listOf(play, want, liked, seen, no, trailer).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
     }
     override val view = FrameLayout(a).apply {
