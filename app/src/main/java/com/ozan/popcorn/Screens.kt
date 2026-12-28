@@ -36,22 +36,31 @@ fun Title.facts(vararg more: String?) = (listOf(if (rating > 0 && votes > 10) "�
 
 fun Title.genreLine() = Taste.common(genres).distinct().mapNotNull { genreNames[it] }.take(3).joinToString(" · ")
 
-/** A grid of posters, or shelves, with a word in the middle while there is nothing. */
-class Waiting(a: Context) : LinearLayout(a) {
+/** The kettle while something is on its way, and a word under it; an empty bucket when nothing is. */
+class Waiting(a: Context) : FrameLayout(a) {
     private val text = a.label(17f, DIM, R.font.rubik_medium, 3).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; gravity = Gravity.CENTER }
-    private val popping = PopcornView(a)
-    private val empty = ImageView(a).apply { setImageResource(R.drawable.bucket_empty); visibility = View.GONE }
+    private val kettle = KettleView(a).apply { visibility = View.GONE }
+    private val empty = ImageView(a).apply { setImageResource(R.drawable.bucket_empty); adjustViewBounds = true }
+    private val column = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+        addView(empty, LinearLayout.LayoutParams(dp(165), WRAP)); addView(text, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(22) })
+    }
+    private val soon = Runnable { kettle.boil(true) }
     init {
-        orientation = VERTICAL; gravity = Gravity.CENTER; isFocusable = false; visibility = View.GONE
-        addView(popping, LayoutParams(WRAP, WRAP)); addView(empty, LayoutParams(dp(165), WRAP).apply { setMargins(0, 0, 0, dp(8)) })
-        empty.adjustViewBounds = true
-        addView(text, LayoutParams(WRAP, WRAP).apply { topMargin = dp(14) })
+        isFocusable = false; visibility = View.GONE
+        addView(kettle, LayoutParams(MATCH, MATCH)); addView(column, LayoutParams(MATCH, WRAP, Gravity.CENTER))
     }
     /** Something is on its way. */
-    fun say(s: String) { text.text = s; popping.visibility = View.VISIBLE; empty.visibility = View.GONE; visibility = View.VISIBLE; popping.invalidate() }
+    fun say(s: String) {
+        text.text = s; empty.visibility = View.GONE
+        if (kettle.visibility != View.VISIBLE || visibility != View.VISIBLE) { kettle.again(); removeCallbacks(soon); postDelayed(soon, 900) }
+        kettle.visibility = View.VISIBLE; visibility = View.VISIBLE; place()
+    }
     /** There is nothing, and nothing is coming. */
-    fun nothing(s: String) { text.text = s; popping.visibility = View.GONE; empty.visibility = View.VISIBLE; visibility = View.VISIBLE }
-    fun gone() { visibility = View.GONE }
+    fun nothing(s: String) { text.text = s; kettle.visibility = View.GONE; empty.visibility = View.VISIBLE; visibility = View.VISIBLE; place() }
+    fun gone() { visibility = View.GONE; removeCallbacks(soon) }
+    private fun place() { column.translationY = if (kettle.visibility == View.VISIBLE) height * 0.17f else 0f }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); place() }
 }
 
 // MARK: - home
@@ -69,7 +78,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
     private val meta = a.label(14f, CORN, R.font.rubik_medium)
     private val story = a.label(14f, DIM, lines = 3).apply { setLineSpacing(0f, 1.12f) }
     private val waiting = Waiting(a)
-    private val kinds = Kind.entries.associateWith { k -> a.pill(k.title) { choose(k) } }
+    private val kinds = Halves(a, ::choose)
     private var loading: Job? = null
     private var look: Job? = null
 
@@ -86,16 +95,18 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(20), dp(48), dp(12)); clipChildren = false; clipToPadding = false
             addView(ImageView(a).apply { setImageResource(R.drawable.bucket_small) }, LinearLayout.LayoutParams(dp(34), dp(42)).apply { marginEnd = dp(8) })
             addView(a.label(20f, CREAM, R.font.rubik_black).apply { text = "פופקורן" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(26) })
-            fun add(v: View) = addView(v, LinearLayout.LayoutParams(WRAP, dp(38)).apply { marginEnd = dp(10) })
-            kinds.values.forEach(::add)
-            add(a.pill("חיפוש") { a.push(SearchScreen(a)) }); add(a.pill("הרשימה שלי") { a.push(MineScreen(a)) }); add(a.pill("הגדרות") { a.push(SetupScreen(a)) })
+            addView(kinds, LinearLayout.LayoutParams(WRAP, dp(46)))
+            addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
+            layoutTransition = android.animation.LayoutTransition().apply { enableTransitionType(android.animation.LayoutTransition.CHANGING); setDuration(140) }
+            listOf(a.sign("חיפוש", R.drawable.ic_search) { a.push(SearchScreen(a)) }, a.sign("הרשימה שלי", R.drawable.ic_bookmark) { a.push(MineScreen(a)) }, a.sign("הגדרות", R.drawable.ic_settings) { a.push(SetupScreen(a)) })
+                .forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(46)).apply { marginStart = dp(6) }) }
         }, FrameLayout.LayoutParams(MATCH, WRAP))
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
     override fun shown(first: Boolean) {
         if (!first) { build(); refresh(); return }
-        kinds.forEach { (k, v) -> v.isSelected = k == kind }
+        kinds.on(kind)
         waiting.say("מחמם את הפופקורן…")
         lookLogos()
         refresh()
@@ -110,7 +121,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
     private fun choose(k: Kind) {
         if (k == kind) return
         kind = k; rails = emptyList()
-        kinds.forEach { (x, v) -> v.isSelected = x == k }
+        kinds.on(k)
         adapter.submit(emptyList()); adapter.rewind()
         waiting.say("מחמם את הפופקורן…")
         refresh()
@@ -207,7 +218,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
     private var loading: Job? = null
     private var brandLogos: Map<String, String?> = emptyMap()
     private var rails: List<Rail> = emptyList()
-    private val kinds = Kind.entries.associateWith { k -> a.pill(k.title) { choose(k) } }
+    private val kinds = Halves(a, ::choose)
     private val mark = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_START }
 
     override val view = FrameLayout(a).apply {
@@ -217,7 +228,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(24), dp(48), dp(12)); clipChildren = false; clipToPadding = false
             addView(mark, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
             addView(a.label(28f, CREAM, R.font.rubik_black).apply { text = ltr(brand?.title ?: hub.title) }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(28) })
-            kinds.values.forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(38)).apply { marginEnd = dp(10) }) }
+            addView(kinds, LinearLayout.LayoutParams(WRAP, dp(46)))
         }, FrameLayout.LayoutParams(MATCH, WRAP))
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
@@ -225,13 +236,13 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
     override fun shown(first: Boolean) {
         if (!first) return build()
         mark.roundCorners(a.dp(10))
-        kinds.forEach { (k, v) -> v.isSelected = k == kind }
-        kinds[kind]?.requestFocus()
+        kinds.on(kind)
+        kinds[kind].requestFocus()
         scope.launch { mark.show(Tmdb.image(withContext(Dispatchers.IO) { Discovery.logos() }[hub.id], "w154")) }
         load()
     }
 
-    private fun choose(k: Kind) { if (k != kind) { kind = k; kinds.forEach { (x, v) -> v.isSelected = x == k }; load() } }
+    private fun choose(k: Kind) { if (k != kind) { kind = k; kinds.on(k); load() } }
 
     private fun load() {
         loading?.cancel(); rails = emptyList(); adapter.submit(emptyList()); adapter.rewind(); waiting.say("טוען…")
@@ -483,8 +494,8 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             meta.text = full.facts(if (minutes > 0) (if (minutes >= 60) "${minutes / 60} שע׳ ${minutes % 60} דק׳" else "$minutes דק׳") else null,
                 when (seasons.size) { 0 -> null; 1 -> "עונה אחת"; else -> "${seasons.size} עונות" })
             trailer.visibility = if (video() != null) View.VISIBLE else View.GONE
-            alike = d.optJSONObject("recommendations")?.optJSONArray("results")?.objects()?.mapNotNull { Title.of(it, t.kind) } ?: emptyList()
             build()
+            launch { alike = withContext(Dispatchers.IO) { Discovery.alike(full, d) }; build() }
             if (seasons.isNotEmpty()) { pick(); turn(episode?.season?.takeIf { it in seasons } ?: seasons.first()) }
         }
     }

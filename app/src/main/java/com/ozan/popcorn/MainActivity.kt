@@ -26,6 +26,8 @@ abstract class Screen(val a: MainActivity) {
     /** An arrow the page wants for itself. */
     open fun arrow(key: Int) = false
     open fun heard(text: String) {}
+    /** It leaves for good. */
+    open fun hidden() {}
 
     /** What a poster does everywhere: a press opens its page, a long one plays. */
     fun title(t: Title) = a.push(TitleScreen(a, t))
@@ -56,6 +58,7 @@ class MainActivity : Activity() {
         when {
             place == "search" -> push(SearchScreen(this))
             place == "setup" -> push(SetupScreen(this))
+            place == "sync" -> push(SyncScreen(this))
             id != null -> stack.last().scope.launch {
                 Tmdb.one(if (kind == "movie") Kind.MOVIE else Kind.SERIES, id)?.let { push(TitleScreen(this@MainActivity, it)) }
             }
@@ -81,7 +84,7 @@ class MainActivity : Activity() {
 
     private fun pop() {
         val s = stack.removeAt(stack.size - 1); val under = stack.last()
-        s.scope.cancel()
+        s.scope.cancel(); s.hidden()
         under.view.visibility = View.VISIBLE
         (under.view as? ViewGroup)?.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
         under.focus?.takeIf { it.isAttachedToWindow }?.requestFocus() ?: under.view.requestFocus()
@@ -119,9 +122,9 @@ class MainActivity : Activity() {
         if (stack.size > 1) pop() else finish()
     }
 
-    override fun onStop() { super.onStop(); intro?.finish() }
+    override fun onStop() { super.onStop(); intro?.finish(); if (top is SyncScreen) pop() }
     override fun onRestart() { super.onRestart(); stack.lastOrNull()?.shown(false) }
-    override fun onDestroy() { super.onDestroy(); intro?.finish(); stack.forEach { it.scope.cancel() } }
+    override fun onDestroy() { super.onDestroy(); intro?.finish(); stack.forEach { it.scope.cancel(); it.hidden() } }
 
     fun listen() {
         val i = Intent("android.speech.action.RECOGNIZE_SPEECH").putExtra("android.speech.extra.LANGUAGE_MODEL", "free_form").putExtra("android.speech.extra.LANGUAGE", "he-IL")

@@ -80,6 +80,37 @@ object Discovery {
         } + (Filter.dubbed.name to dubbed[number % dubbed.size].let { if (it.startsWith("mikmak")) "file:///android_asset/covers/$it.jpg" else "/$it.jpg" })
     }
 
+    /** What is really like it. The database only knows who else watched, and of what few people in the world have seen it knows nothing: beside an Israeli film it puts anything at all. */
+    suspend fun alike(t: Title, d: JSONObject): List<Title> {
+        val mine = Taste.common(t.genres).toSet(); val drawn = 16 in mine; val real = 99 in mine
+        val israeli = t.israeli || d.optJSONArray("production_countries")?.objects()?.any { it.optString("iso_3166_1") == "IL" } == true
+        fun near(o: Title): Double { val g = Taste.common(o.genres).toSet(); return if (mine.isEmpty() || g.isEmpty()) 0.0 else g.count { it in mine }.toDouble() / kotlin.math.min(mine.size, g.size) }
+        /** A pure comedy is closer to a pure comedy than a thriller that also makes one laugh. */
+        fun close(o: Title): Double { val g = Taste.common(o.genres).toSet(); return if (mine.isEmpty() || g.isEmpty()) 0.0 else g.count { it in mine }.toDouble() / (g + mine).size }
+        fun kin(o: Title): Boolean { val g = Taste.common(o.genres); return o.key != t.key && (16 in g) == drawn && (99 in g) == real }
+        fun age(o: Title) = kotlin.math.abs((o.year ?: 2000) - (t.year ?: 2000))
+        // The other films of the same story come first.
+        val saga = d.optJSONObject("belongs_to_collection")?.optInt("id")?.takeIf { it > 0 }?.let { id ->
+            Tmdb.get("/collection/$id?language=he-IL")?.optJSONArray("parts")?.objects()?.mapNotNull { Title.of(it, Kind.MOVIE) }?.filter { it.key != t.key }?.sortedBy { it.date ?: "9999" } } ?: emptyList()
+        if (israeli) {
+            // The series a film came from, and the other way round: "קופה ראשית: הסרט".
+            val bare = Israel.key(t.name.replace(Regex("(?<![א-ת])ה?סרט(?![א-ת])"), " "))
+            val same = if (bare.length < 3) emptyList() else Kind.entries.pmap { k -> Tmdb.list("/search/${k.tmdb}?query=${enc(bare)}", k).filter { it.israeli && it.key != t.key && (" " + Israel.key(it.name) + " ").contains(" $bare ") } }.flatten().sortedByDescending { it.votes }.take(3)
+            val g = t.genres.filter { it != 18 }.ifEmpty { t.genres }
+            val more = if (g.isEmpty()) emptyList() else (1..2).toList().pmap { Tmdb.discover(t.kind, "with_origin_country=IL&with_original_language=he&with_genres=${g.joinToString("|")}&sort_by=popularity.desc", it) }.flatten()
+            val rest = (Israel.titles(t.kind) + more).distinctBy { it.key }.filter { kin(it) && near(it) > 0 }
+                .sortedByDescending { close(it) * 4 + 0.5 * kotlin.math.ln(1.0 + it.votes) + 0.3 * kotlin.math.ln(1 + it.popularity) - 0.09 * age(it).coerceAtMost(25) }
+            return (same + saga + rest).distinctBy { it.key }.take(24)
+        }
+        val said = d.optJSONObject("recommendations")?.optJSONArray("results")?.objects()?.mapNotNull { Title.of(it, t.kind) }?.filter { kin(it) && near(it) >= 0.5 } ?: emptyList()
+        val fit = if (t.votes >= 60) said else emptyList()
+        val more = if (fit.size >= 8 || t.genres.isEmpty()) emptyList() else {
+            val years = (t.year ?: 2010).let { "&${if (t.kind.movies) "primary_release_date" else "first_air_date"}.gte=${it - 12}-01-01&${if (t.kind.movies) "primary_release_date" else "first_air_date"}.lte=${it + 12}-12-31" }
+            Tmdb.two(t.kind, "with_genres=${t.genres.take(3).joinToString(",")}&with_original_language=${t.language.ifEmpty { "en" }}$years&sort_by=popularity.desc&vote_count.gte=${if (t.language == "en") 200 else 20}").filter { kin(it) }.sortedByDescending { near(it) + 0.1 * kotlin.math.ln(1.0 + it.votes) }
+        }
+        return (saga + fit + more).distinctBy { it.key }.take(24)
+    }
+
     // MARK: rankings
 
     /** The top ten a service publishes itself. The free key allows 1,000 questions a month, and three apps share it, so once in two days each. */

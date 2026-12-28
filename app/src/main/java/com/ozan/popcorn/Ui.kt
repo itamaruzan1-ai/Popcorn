@@ -68,6 +68,37 @@ fun Context.pill(text: String, click: (TextView) -> Unit) = label(15f, CREAM, R.
     setOnClickListener { click(this) }
 }
 
+/** Films or series: two halves of one key. */
+class Halves(c: Context, private val choose: (Kind) -> Unit) : android.widget.LinearLayout(c) {
+    private val parts = Kind.entries.associateWith { k ->
+        c.label(17f, CREAM, R.font.rubik_bold).apply {
+            text = k.title; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(24), 0, dp(24), 0); isFocusable = true; isClickable = true
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(20).toFloat()))
+                addState(intArrayOf(android.R.attr.state_selected), rounded(Color.parseColor("#40FFFFFF"), dp(20).toFloat()))
+            }
+            setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(NIGHT, CREAM, DIM)))
+            setOnClickListener { choose(k) }
+        }
+    }
+    init { background = rounded(Color.parseColor("#1FFFFFFF"), dp(23).toFloat()); setPadding(dp(3), dp(3), dp(3), dp(3)); parts.values.forEach { addView(it, LayoutParams(WRAP, dp(40))) } }
+    fun on(k: Kind) = parts.forEach { (x, v) -> v.isSelected = x == k }
+    operator fun get(k: Kind): View = parts[k]!!
+}
+
+/** Only a picture; its name comes out when it is reached. */
+fun Context.sign(name: String, res: Int, click: () -> Unit) = label(16f, CREAM, R.font.rubik_bold).apply {
+    gravity = Gravity.CENTER; isFocusable = true; isClickable = true; contentDescription = name; setPadding(dp(12), 0, dp(12), 0); minWidth = dp(46)
+    background = StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(23).toFloat())) }
+    setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, CREAM)))
+    fun draw(on: Boolean) {
+        text = if (on) name else ""
+        val d = getDrawable(res)?.mutate()?.apply { setBounds(0, 0, dp(22), dp(22)); setTintList(textColors) }
+        setCompoundDrawablesRelative(d, null, null, null); compoundDrawablePadding = if (on) dp(8) else 0
+    }
+    draw(false); setOnFocusChangeListener { _, on -> draw(on) }; setOnClickListener { click() }
+}
+
 /** A small line icon before the words, in the color of the words. */
 fun TextView.icon(res: Int?) {
     val d = res?.let { context.getDrawable(it)?.mutate() }?.apply { setBounds(0, 0, dp(18), dp(18)); setTintList(textColors) }

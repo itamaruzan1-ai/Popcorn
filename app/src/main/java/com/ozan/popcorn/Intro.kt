@@ -33,8 +33,10 @@ object Intros {
 @OptIn(UnstableApi::class)
 class IntroView(c: Context, file: String, private val done: () -> Unit) : FrameLayout(c) {
     private var over = false
-    private val player = ExoPlayer.Builder(c).build()
+    private val player = ExoPlayer.Builder(c, Voice.Renderers(c)).build()
     private val late = Runnable { finish() }        // a file that doesn't start must not hold the page back
+
+    private val go = Runnable { if (!over) player.play() }
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -45,12 +47,13 @@ class IntroView(c: Context, file: String, private val done: () -> Unit) : FrameL
         }, LayoutParams(MATCH, MATCH))
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) removeCallbacks(late); if (state == Player.STATE_ENDED) finish() }
+            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { removeCallbacks(late); postDelayed(go, 1500) }; if (state == Player.STATE_ENDED) finish() }
+            // Sound and picture start together, once the first picture stands.
+            override fun onRenderedFirstFrame() { removeCallbacks(go); post(go) }
             override fun onPlayerError(error: PlaybackException) = finish()
         })
         player.setMediaItem(MediaItem.fromUri(file))
         player.prepare()
-        player.play()
         postDelayed(late, 5000)
     }
 
@@ -66,7 +69,7 @@ class IntroView(c: Context, file: String, private val done: () -> Unit) : FrameL
     fun finish() {
         if (over) return
         over = true
-        removeCallbacks(late)
+        removeCallbacks(late); removeCallbacks(go)
         player.release()
         done()
     }

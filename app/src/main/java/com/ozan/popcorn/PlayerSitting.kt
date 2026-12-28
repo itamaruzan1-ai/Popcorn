@@ -21,6 +21,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -135,7 +136,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private val got = AtomicLong()
     private val heap = Runtime.getRuntime().maxMemory()
     private val patient = Patient(min(160L * 1024 * 1024, max(48L * 1024 * 1024, heap * 45 / 100)).toInt())
-    val player: ExoPlayer = ExoPlayer.Builder(c, DefaultRenderersFactory(c).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
+    val player: ExoPlayer = ExoPlayer.Builder(c, Voice.Renderers(c).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
         .setLoadControl(patient)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build()
 
@@ -178,7 +179,9 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
 
     val time get() = if (stage == Stage.ON || stage == Stage.STARTING) max(0.0, player.currentPosition / 1000.0) else held ?: 0.0
     val buffered get() = player.bufferedPosition / 1000.0
-    val paused get() = !player.playWhenReady
+    val paused get() = !holding && !player.playWhenReady
+    /** Until the first picture stands on the screen the sound waits too. Boxes like this one open the picture slowly, and sound that started before it stays ahead of it. */
+    private var holding = false; private var pictured = false; private var starting: Job? = null
     val series get() = title.kind == Kind.SERIES
     val isDubbed get() = source?.facts?.dub == true
 
@@ -192,7 +195,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) = state(state)
-            override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!on) keep(); ui.changed() }
+            override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!on) keep() else if (holding && player.playbackState == Player.STATE_READY) begin() else holding = false; ui.changed() }
+            override fun onRenderedFirstFrame() { pictured = true; if (holding && player.playbackState == Player.STATE_READY) begin() }
             override fun onPlayerError(e: PlaybackException) = broke(e)
             override fun onTracksChanged(t: Tracks) = tracks(t)
             override fun onCues(g: CueGroup) = heard(g)
@@ -345,11 +349,9 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         val lang = if (wanted(s)) "he" else if (Prefs.original) original else ""
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setPreferredAudioLanguage(lang.ifEmpty { null })
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(null).setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
-        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setTransferListener(counter)
-            .setUserAgent(s.headers.entries.firstOrNull { it.key.equals("user-agent", true) }?.value ?: "Popcorn").setDefaultRequestProperties(s.headers.filterKeys { !it.equals("user-agent", true) })
-        val item = MediaItem.Builder().setUri(s.url).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
-        player.setMediaSource(DefaultMediaSourceFactory(DefaultDataSource.Factory(c, http)).createMediaSource(item), if (at > 1) (at * 1000).toLong() else C.TIME_UNSET)
-        player.playWhenReady = true
+        player.setMediaSource(film(c, s, hls, counter), if (at > 1) (at * 1000).toLong() else C.TIME_UNSET)
+        holding = true; pictured = false; starting?.cancel()
+        player.playWhenReady = false
         player.prepare()
         watchOver(30)
         if (ids.isNotEmpty()) words(s)
@@ -373,6 +375,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
                 // A few seconds that say "the file is still being downloaded" come in place of the film. No film is that short.
                 if (stage == Stage.STARTING && l > 0 && l < (minutes?.let { min(600.0, it * 60 * 0.35) } ?: if (series) 120.0 else 600.0)) return notice()
                 if (l > 0) length = l
+                if (holding) { if (pictured) begin() else if (starting?.isActive != true) starting = scope.launch { delay(3000); begin() }; return }
                 stage = Stage.ON; waiting = false; waits = 0; guardian?.cancel()
             }
             Player.STATE_BUFFERING -> if (stage == Stage.ON && !waiting) { waiting = true; watchOver(if (net == Line.WEAK) 90 else 40); if (now - sought > 6000) ranOut() }
@@ -380,6 +383,12 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             else -> {}
         }
         ui.changed()
+    }
+
+    private fun begin() {
+        if (!holding || stage != Stage.STARTING) return
+        starting?.cancel(); holding = false; stage = Stage.ON; waiting = false; waits = 0; guardian?.cancel()
+        player.playWhenReady = true; ui.changed()
     }
 
     private fun broke(e: PlaybackException) {
@@ -498,6 +507,14 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         val n = next
         if (!warmed && Prefs.next && n != null && length > 300 && length - t < 150) { warmed = true; Addons.warm(title.kind.id, numbers(n)) }
         if (!paused && !waiting && now - saved > 5000) { val old = saved / 30_000; saved = now; Store.put(title, episode, t, length, saved / 30_000 != old) }
+    }
+    /** For the small pictures over the time line: plain and light versions of the same film, and at last the very file that plays. */
+    fun light(): List<Source> {
+        val s = source ?: return emptyList()
+        if (net != Line.FINE || Meter.weak != null) return emptyList()
+        val plain = { o: Source -> o.facts.hdr == null && o.facts.lines in 1..1080 && o.facts.codec != "AV1" }
+        if (plain(s)) return listOf(s)
+        return sources.filter { it.id != s.id && plain(it) && it.id !in failed && !it.facts.slow && !it.facts.fake && it.verdict == Naming.Verdict.RIGHT && it.bytes != null }.sortedBy { it.bytes }.take(3) + s
     }
     fun keep() { if (stage == Stage.ON && time > 5) Store.put(title, episode, time, length, true) }
 
@@ -647,3 +664,12 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
 
 /** By IMDb number when there is one, since most sources know only that. */
 fun Title.imdb(d: JSONObject?): String? = d?.optJSONObject("external_ids")?.text("imdb_id")?.takeIf { it.startsWith("tt") }
+
+/** How a file is fetched, the way its add-on asked. */
+@OptIn(UnstableApi::class)
+fun film(c: Context, s: Source, list: Boolean = (s.filename ?: s.url).substringBefore('?').endsWith(".m3u8", true) || ".m3u8" in s.url, meter: TransferListener? = null): MediaSource {
+    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setTransferListener(meter)
+        .setUserAgent(s.headers.entries.firstOrNull { it.key.equals("user-agent", true) }?.value ?: "Popcorn").setDefaultRequestProperties(s.headers.filterKeys { !it.equals("user-agent", true) })
+    val item = MediaItem.Builder().setUri(s.url).apply { if (list) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
+    return DefaultMediaSourceFactory(DefaultDataSource.Factory(c, http)).createMediaSource(item)
+}
