@@ -1,0 +1,493 @@
+package com.ozan.popcorn
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.annotation.OptIn
+import androidx.core.content.res.ResourcesCompat
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.load
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import kotlin.math.max
+import kotlin.math.min
+
+fun clock(t: Double): String { val s = max(0, t.toInt()); return if (s >= 3600) "%d:%02d:%02d".format(java.util.Locale.US, s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(java.util.Locale.US, s / 60, s % 60) }
+
+/** White words with a black edge, readable on any picture. */
+class WordsView(c: Context) : TextView(c) {
+    init {
+        typeface = ResourcesCompat.getFont(c, R.font.rubik_medium); gravity = Gravity.CENTER; textAlignment = TEXT_ALIGNMENT_CENTER; textDirection = TEXT_DIRECTION_FIRST_STRONG
+        setTextColor(Color.WHITE); setLineSpacing(0f, 1.08f); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
+    }
+    private var drawing = false
+    override fun invalidate() { if (!drawing) super.invalidate() }
+    override fun onDraw(c: Canvas) {
+        drawing = true
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = textSize * 0.16f; paint.strokeJoin = Paint.Join.ROUND
+        setTextColor(Color.BLACK); super.onDraw(c)
+        paint.style = Paint.Style.FILL
+        setTextColor(Color.WHITE); super.onDraw(c)
+        drawing = false
+    }
+}
+
+/** The line of time. Fills from left to right, as on every player. */
+class TimeBar(c: Context) : View(c) {
+    var length = 0.0; var time = 0.0; var ready = 0.0; var goal: Double? = null
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    init { isFocusable = true; layoutDirection = LAYOUT_DIRECTION_LTR }
+    override fun onDraw(c: Canvas) {
+        val h = dp(if (isFocused) 7 else 4).toFloat(); val y = height / 2f; val w = width.toFloat()
+        fun bar(to: Double, color: Int) { p.color = color; if (to > 0) c.drawRoundRect(0f, y - h / 2, (w * to.coerceIn(0.0, 1.0)).toFloat().coerceAtLeast(h), y + h / 2, h / 2, h / 2, p) }
+        bar(1.0, 0x33FFFFFF)
+        if (length <= 0) return
+        bar(ready / length, 0x55FFFFFF); val at = (goal ?: time) / length
+        bar(at, CORN)
+        p.color = Color.WHITE; c.drawCircle((w * at.coerceIn(0.0, 1.0)).toFloat(), y, dp(if (isFocused) 8 else 5).toFloat(), p)
+    }
+}
+
+@OptIn(UnstableApi::class)
+class PlayerActivity : Activity(), Sitting.Ui, Playing {
+    companion object {
+        private var order: Order? = null
+        fun open(c: Context, o: Order) {
+            order = o
+            c.startActivity(Intent(c, PlayerActivity::class.java).apply { if (c !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val hands = Handler(Looper.getMainLooper())
+    private lateinit var root: FrameLayout
+    private lateinit var screen: PlayerView
+    private lateinit var words: WordsView
+    private lateinit var keys: LinearLayout
+    private lateinit var cover: FrameLayout
+    private lateinit var backdrop: Backdrop
+    private lateinit var logo: ImageView
+    private lateinit var name: TextView
+    private lateinit var line: TextView
+    private lateinit var waiting: Waiting
+    private lateinit var ways: LinearLayout
+    private lateinit var bar: TimeBar
+    private lateinit var past: TextView
+    private lateinit var remains: TextView
+    private lateinit var heading: TextView
+    private lateinit var under: TextView
+    private lateinit var row: LinearLayout
+    private lateinit var play: TextView
+    private lateinit var parts: TextView
+    private lateinit var following: TextView
+    private lateinit var facts: TextView
+    private lateinit var toast: TextView
+    private lateinit var soon: TextView
+    private lateinit var spin: View
+    private lateinit var panel: LinearLayout
+    private lateinit var panelTitle: TextView
+    private lateinit var panelList: LinearLayout
+    private lateinit var panelScroll: ScrollView
+    private var sitting: Sitting? = null
+    private var session: MediaSession? = null
+    private var goal: Double? = null
+    private var passedSoon = false
+    private var painted = ""
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        if (Build.VERSION.SDK_INT >= 27) { setTurnScreenOn(true); setShowWhenLocked(true) }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        build()
+        setContentView(root)
+        session = MediaSession(this, "popcorn").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { sitting?.player?.play() }
+                override fun onPause() { sitting?.player?.pause() }
+                override fun onStop() { finish() }
+                override fun onSeekTo(pos: Long) { sitting?.seek(pos / 1000.0) }
+                override fun onFastForward() = jump(1, 0)
+                override fun onRewind() = jump(-1, 0)
+                override fun onSkipToNext() { sitting?.next?.let { sitting?.go(it) } }
+            })
+            isActive = true
+        }
+        scope.launch { while (true) { paint(); delay(250) } }
+        start(intent)
+    }
+
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); start(i) }
+
+    private fun start(i: Intent) {
+        val o = order; order = null
+        if (o != null) return begin(o)
+        // popcorn://play/series/1396?s=2&e=5&at=930
+        val u = i.data?.takeIf { it.scheme == "popcorn" && it.host == "play" } ?: return if (sitting == null) finish() else Unit
+        i.data = null
+        val p = u.pathSegments; val id = p.getOrNull(1)?.toIntOrNull() ?: return finish(); val k = if (p[0] == "movie") Kind.MOVIE else Kind.SERIES
+        fun n(s: String) = u.getQueryParameter(s)?.toIntOrNull()
+        scope.launch {
+            val t = Tmdb.one(k, id) ?: return@launch run { say("אין חיבור לאינטרנט"); delay(1500); finish() }
+            begin(Order(t, if (k == Kind.SERIES && n("e") != null) Episode(n("s") ?: 1, n("e")!!, null, null, 0, null) else null, n("at")?.toDouble()))
+        }
+    }
+
+    private fun begin(o: Order) {
+        sitting?.close(); passedSoon = false; goal = null; painted = ""
+        words.text = ""; hideKeys(); closePanel()
+        val t = o.title
+        name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; heading.text = sided(t.name)
+        backdrop.show(t.backdrop); cover.alpha = 1f; cover.visibility = View.VISIBLE; waiting.say("מחפש מקורות…")
+        val s = Sitting(this, o, this); sitting = s; Playing.now = this
+        screen.player = s.player
+        changed()
+    }
+
+    // MARK: what is on the screen
+
+    private fun build() {
+        root = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_RTL; setBackgroundColor(Color.BLACK); isFocusable = true; isFocusableInTouchMode = true }
+        screen = PlayerView(this).apply { useController = false; setShutterBackgroundColor(Color.BLACK); isFocusable = false; descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS; subtitleView?.visibility = View.GONE; setKeepContentOnPlayerReset(true) }
+        root.addView(screen, FrameLayout.LayoutParams(MATCH, MATCH))
+        words = WordsView(this)
+        spin = android.widget.ProgressBar(this).apply { visibility = View.GONE; indeterminateTintList = android.content.res.ColorStateList.valueOf(CORN) }
+        root.addView(spin, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
+
+        cover = FrameLayout(this).apply { setBackgroundColor(NIGHT) }
+        backdrop = Backdrop(this, "w1280"); cover.addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
+        cover.addView(View(this).apply { setBackgroundColor(0x7312021E); }, FrameLayout.LayoutParams(MATCH, MATCH)); cover.addView(View(this).apply { background = Glow(null, 0.6f) }, FrameLayout.LayoutParams(MATCH, MATCH))
+        logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
+        name = label(38f, CREAM, R.font.rubik_black, 2).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
+        line = label(16f, CORN, R.font.rubik_medium).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
+        waiting = Waiting(this)
+        ways = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; clipChildren = false; visibility = View.GONE
+            listOf(pill("לנסות שוב") { sitting?.again() }, pill("בחירת מקור") { sources() }, pill("חזרה") { finish() }).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
+        }
+        cover.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL or Gravity.CENTER_VERTICAL; clipChildren = false
+            addView(logo, LinearLayout.LayoutParams(dp(360), dp(104))); addView(name, LinearLayout.LayoutParams(dp(700), WRAP)); addView(line, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) })
+            addView(waiting, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(4) }); addView(ways, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(16) })
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        heading = label(24f, CREAM, R.font.rubik_bold); under = label(14f, CREAM, R.font.rubik_medium).apply { alpha = 0.8f }
+        facts = label(13f, CREAM, R.font.rubik_medium).apply { alpha = 0.75f }
+        bar = TimeBar(this); past = label(14f, CREAM, R.font.rubik_medium); remains = label(14f, CREAM, R.font.rubik_medium)
+        play = pill("השהיה", R.drawable.ic_pause) { sitting?.toggle(); linger() }
+        following = pill("הפרק הבא", R.drawable.ic_next) { sitting?.next?.let { n -> hideKeys(); sitting?.go(n) } }
+        parts = pill("פרקים", R.drawable.ic_list) { episodes() }
+        row = LinearLayout(this).apply {
+            clipChildren = false; clipToPadding = false
+            listOf(play, parts, following, pill("כתוביות", R.drawable.ic_words) { subtitles() }, pill("שמע", R.drawable.ic_sound) { sounds() }, pill("מקורות", R.drawable.ic_sources) { sources() }, pill("עוד", R.drawable.ic_more) { more() })
+                .forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
+        }
+        keys = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(120), dp(48), dp(30)); visibility = View.GONE; alpha = 0f
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xF2000000.toInt(), 0xB3000000.toInt(), 0x00000000))
+            addView(heading, LinearLayout.LayoutParams(MATCH, WRAP)); addView(under, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(2) })
+            addView(LinearLayout(context).apply {
+                layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL
+                addView(past, LinearLayout.LayoutParams(dp(66), WRAP)); addView(bar, LinearLayout.LayoutParams(0, dp(28), 1f).apply { setMargins(dp(8), 0, dp(12), 0) }); addView(remains, LinearLayout.LayoutParams(WRAP, WRAP))
+            }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+            addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }); addView(facts, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+        }
+        root.addView(keys, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        root.addView(words, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(60), 0, dp(60), dp(30)) })
+
+        soon = pill("") { sitting?.next?.let { n -> sitting?.go(n) } }.apply { visibility = View.GONE; isFocusable = false; icon(R.drawable.ic_next); setTextColor(NIGHT); background = rounded(CREAM, dp(19).toFloat()) }
+        root.addView(soon, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(48), 0, dp(48), dp(96)) })
+        toast = label(15f, CREAM, R.font.rubik_medium).apply { background = rounded(0xE6200F33.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)); alpha = 0f }
+        root.addView(toast, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(34) })
+
+        panelTitle = label(20f, CREAM, R.font.rubik_bold); panelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(18), 0, dp(18), dp(40)) }
+        panelScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; isFocusable = false; addView(panelList, FrameLayout.LayoutParams(MATCH, WRAP)) }
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = rounded(0xF01A0B2B.toInt(), dp(22).toFloat())
+            addView(panelTitle, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(28), dp(22), dp(28), dp(10)) }); addView(panelScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        }
+        root.addView(panel, FrameLayout.LayoutParams(dp(430), MATCH, Gravity.START).apply { setMargins(dp(20), dp(20), dp(20), dp(20)) })
+        size()
+    }
+    private fun size() { words.textSize = 25f * Prefs.size / 100 }
+
+    override fun changed() {
+        val s = sitting ?: return
+        val e = s.episode; val sub = listOfNotNull(e?.let { "עונה ${it.season} · פרק ${it.number}" }, e?.name?.let(::sided)).joinToString("  ·  ")
+        line.text = sub; line.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+        under.text = sub.ifEmpty { s.title.year?.toString() ?: "" }
+        if (logo.visibility != View.VISIBLE) Nuvio.logo(s.details)?.let { path -> if (logo.tag != path) { logo.tag = path; logo.load(Tmdb.image(path, "w500")) { listener(onSuccess = { _, _ -> if (sitting === s) { logo.visibility = View.VISIBLE; name.visibility = View.GONE } }) } } }
+        if (s.title.backdrop == null) s.details?.text("backdrop_path")?.let { backdrop.show(it) }
+        parts.visibility = if (s.series) View.VISIBLE else View.GONE; following.visibility = if (s.next != null) View.VISIBLE else View.GONE
+        play.text = if (s.paused) "המשך" else "השהיה"; play.icon(if (s.paused) R.drawable.ic_play else R.drawable.ic_pause)
+        facts.text = s.source?.let { x -> listOfNotNull(x.addon, x.facts.quality, x.facts.hdr, if (x.facts.imax) "IMAX" else null, x.facts.sound, if (x.facts.dub) "מדובב" else null, x.bytes?.let(::weight)).joinToString("  ·  ", transform = ::sided) } ?: ""
+        when (s.stage) {
+            Stage.LOOKING -> { uncover(false); ways.visibility = View.GONE; waiting.say(if (s.tried > 0) "מחפש מקור אחר…" else "מחפש מקורות…") }
+            Stage.STARTING -> { uncover(false); ways.visibility = View.GONE; waiting.say(if (s.tried > 1) "מנסה מקור אחר…" else "מתחילים…") }
+            Stage.CHOOSING -> { uncover(false); waiting.say("בחירת מקור"); if (panel.visibility != View.VISIBLE) sources() }
+            Stage.TROUBLE -> { uncover(false); waiting.nothing(s.trouble); ways.visibility = View.VISIBLE; ways.getChildAt(1).visibility = if (s.sources.isEmpty()) View.GONE else View.VISIBLE; if (panel.visibility != View.VISIBLE) ways.getChildAt(0).requestFocus() }
+            Stage.ON -> { uncover(true); beat() }
+        }
+        if (redraw != null && panel.visibility == View.VISIBLE && live) refill()
+        tellRemote()
+    }
+    private fun uncover(on: Boolean) {
+        cover.animate().cancel()
+        if (on) { if (cover.visibility == View.VISIBLE) cover.animate().alpha(0f).setDuration(450).withEndAction { cover.visibility = View.GONE; waiting.gone() }.start() }
+        else { hideKeys(); cover.alpha = 1f; cover.visibility = View.VISIBLE; if (sitting?.stage != Stage.TROUBLE && panel.visibility != View.VISIBLE) root.requestFocus() }
+    }
+
+    private fun paint() {
+        val s = sitting ?: return
+        spin.visibility = if (s.stage == Stage.ON && s.waiting && !s.paused) View.VISIBLE else View.GONE
+        if (s.stage != Stage.ON) return
+        val t = goal ?: s.time
+        bar.length = s.length; bar.time = s.time; bar.ready = s.buffered; bar.goal = goal
+        val now = clock(t); if (now != painted) { painted = now; past.text = now; remains.text = if (s.length > 0) "-" + clock(s.length - t) else "" }
+        if (keys.visibility == View.VISIBLE) bar.invalidate()
+        // The next episode, offered while the names go by.
+        val n = s.next; val rest = s.length - s.time; val near = n != null && s.length > 300 && rest < max(25.0, min(60.0, s.length * 0.02)) && !passedSoon
+        if (near && soon.visibility != View.VISIBLE) { soon.text = "הפרק הבא: ${n!!.name?.let(::sided) ?: "פרק ${n.number}"}"; soon.visibility = View.VISIBLE } else if (!near) soon.visibility = View.GONE
+    }
+
+    override fun words(text: String) { words.text = text }
+    override fun pictures(cues: CueGroup?) { screen.subtitleView?.apply { visibility = if (cues == null) View.GONE else View.VISIBLE; setCues(cues?.cues ?: emptyList()) } }
+    override fun say(text: String) { toast.text = text; toast.animate().cancel(); toast.animate().alpha(1f).setDuration(160).withEndAction { toast.animate().alpha(0f).setStartDelay(2600).setDuration(400).start() }.setStartDelay(0).start() }
+    override fun over() = finish()
+
+    private val leaveKeys = Runnable { if (sitting?.paused != true) hideKeys() }
+    private fun linger() { hands.removeCallbacks(leaveKeys); hands.postDelayed(leaveKeys, 5000) }
+    private fun showKeys(focus: View) {
+        if (sitting?.stage != Stage.ON) return
+        keys.animate().cancel(); keys.visibility = View.VISIBLE; keys.animate().alpha(1f).setDuration(160).start(); words.translationY = -dp(166).toFloat()
+        focus.requestFocus(); linger()
+    }
+    private fun hideKeys() {
+        hands.removeCallbacks(leaveKeys)
+        if (keys.visibility != View.VISIBLE) return
+        keys.animate().cancel(); keys.animate().alpha(0f).setDuration(200).withEndAction { keys.visibility = View.GONE }.start(); words.translationY = 0f
+        if (panel.visibility != View.VISIBLE) root.requestFocus()
+    }
+
+    // MARK: the keys of the remote
+
+    private val arrive = Runnable { goal?.let { g -> sitting?.let { it.seek(g, kotlin.math.abs(g - it.time) > 120) } }; hands.postDelayed({ goal = null }, 500) }
+    /** The longer the key is held, the larger the steps. The film itself moves when the finger rests. */
+    private fun jump(sign: Int, held: Int) {
+        val s = sitting ?: return; if (s.stage != Stage.ON) return
+        val step = Prefs.jump * when { held > 40 -> 12; held > 22 -> 6; held > 8 -> 3; else -> 1 }
+        goal = ((goal ?: s.time) + sign * step).coerceIn(0.0, max(0.0, s.length - 1))
+        hands.removeCallbacks(arrive); hands.postDelayed(arrive, 380)
+        if (keys.visibility != View.VISIBLE) showKeys(bar) else linger()
+        paint()
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val s = sitting ?: return super.dispatchKeyEvent(e)
+        val down = e.action == KeyEvent.ACTION_DOWN; val k = e.keyCode; val on = s.stage == Stage.ON
+        val ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
+        when (k) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { if (down && e.repeatCount == 0 && on) { s.toggle(); showKeys(play) }; return true }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (down) s.player.play(); return true }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (down) { s.player.pause(); showKeys(play) }; return true }
+            KeyEvent.KEYCODE_MEDIA_STOP -> { if (down) finish(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> { if (down) jump(if (k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) 1 else -1, e.repeatCount); return true }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (down) s.next?.let { s.go(it) }; return true }
+        }
+        if (panel.visibility == View.VISIBLE) {
+            if (k == KeyEvent.KEYCODE_BACK) { if (!down) closePanel(); return true }
+            return super.dispatchKeyEvent(e)
+        }
+        if (!on) return super.dispatchKeyEvent(e)
+        if (keys.visibility != View.VISIBLE) {
+            when {
+                ok -> { if (down && e.repeatCount == 0) { if (soon.visibility == View.VISIBLE) s.next?.let { s.go(it) } else { s.toggle(); showKeys(play) } } }
+                k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) jump(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, e.repeatCount) }
+                k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_MENU -> { if (down) showKeys(play) }
+                k == KeyEvent.KEYCODE_BACK && soon.visibility == View.VISIBLE -> { if (!down) passedSoon = true }
+                else -> return super.dispatchKeyEvent(e)
+            }
+            return true
+        }
+        linger()
+        if (k == KeyEvent.KEYCODE_BACK) { if (!down) hideKeys(); return true }
+        if (bar.isFocused) when {
+            k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) jump(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, e.repeatCount); return true }
+            ok -> { if (down && e.repeatCount == 0) s.toggle(); return true }
+            k == KeyEvent.KEYCODE_DPAD_UP -> { if (down) hideKeys(); return true }
+            k == KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) play.requestFocus(); return true }
+        } else if (k == KeyEvent.KEYCODE_DPAD_UP) { if (down) bar.requestFocus(); return true }
+        return super.dispatchKeyEvent(e)
+    }
+
+    // MARK: the side panel
+
+    private var redraw: (() -> Unit)? = null
+    private var live = false
+    private fun panel(title: String, live: Boolean = false, fill: () -> Unit) {
+        hideKeys(); panelTitle.text = title; redraw = fill; this.live = live
+        panelList.removeAllViews(); panelScroll.scrollTo(0, 0); fill()
+        if (panel.visibility != View.VISIBLE) { panel.visibility = View.VISIBLE; panel.alpha = 0f; panel.translationX = dp(40).toFloat(); panel.animate().alpha(1f).translationX(0f).setDuration(190).start() }
+        val first = (0 until panelList.childCount).map { panelList.getChildAt(it) }.let { l -> l.firstOrNull { it.isFocusable && it.isSelected } ?: l.firstOrNull { it.isFocusable } }
+        panelList.post { first?.requestFocus() }
+    }
+    private fun refill() {
+        val at = panelList.indexOfChild(panelList.findFocus()); val y = panelScroll.scrollY
+        panelList.removeAllViews(); redraw?.invoke()
+        val v = panelList.getChildAt(at)?.takeIf { it.isFocusable } ?: (0 until panelList.childCount).map { panelList.getChildAt(it) }.firstOrNull { it.isFocusable }
+        panelScroll.scrollTo(0, y); v?.requestFocus()
+    }
+    private fun closePanel() {
+        if (panel.visibility != View.VISIBLE) return
+        redraw = null; panel.visibility = View.GONE
+        if (sitting?.stage == Stage.CHOOSING) return finish()
+        if (sitting?.stage == Stage.TROUBLE) ways.getChildAt(0).requestFocus() else root.requestFocus()
+    }
+    private fun part(text: String) = panelList.addView(label(13f, CORN, R.font.rubik_bold).apply { this.text = text; setPadding(dp(12), 0, dp(12), 0) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(0, dp(14), 0, dp(6)) })
+    /** One choice. `turn`: what right and left do on it. */
+    private fun entry(main: String, small: String? = null, on: Boolean = false, turn: ((Int) -> Unit)? = null, click: () -> Unit) {
+        panelList.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isFocusable = true; isClickable = true; isSelected = on; setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = android.graphics.drawable.StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(14).toFloat())); addState(intArrayOf(android.R.attr.state_selected), rounded(0x3DFFFFFF, dp(14).toFloat())); addState(intArrayOf(), rounded(0x14FFFFFF, dp(14).toFloat()))
+            }
+            val a = label(16f, CREAM, R.font.rubik_medium, 2).apply { text = if (on) "✓  $main" else main }; addView(a)
+            val b = small?.takeIf { it.isNotBlank() }?.let { x -> label(12f, DIM, lines = 3).apply { text = x } }; b?.let { addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(3) }) }
+            setOnFocusChangeListener { _, f -> a.setTextColor(if (f) NIGHT else CREAM); b?.setTextColor(if (f) 0xFF4A3560.toInt() else DIM); a.ellipsize = TextUtils.TruncateAt.END }
+            setOnClickListener { click() }
+            if (turn != null) setOnKeyListener { _, k, e -> if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (e.action == KeyEvent.ACTION_DOWN) { turn(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1); refill() }; true } else false }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
+    }
+    private fun weight(b: Long) = if (b >= 1_000_000_000) "%.1f GB".format(java.util.Locale.US, b / 1e9) else "${b / 1_000_000} MB"
+
+    private fun sources() {
+        val s = sitting ?: return
+        panel("מקורות", true) {
+            if (s.pending > 0) panelList.addView(label(13f, DIM).apply { text = "עוד מחפש…"; setPadding(dp(12), 0, dp(12), dp(8)) })
+            s.sources.take(120).groupBy { it.addon }.forEach { (addon, l) ->
+                part(addon)
+                l.forEach { x -> entry(listOfNotNull(x.facts.quality, x.facts.hdr, if (x.facts.imax) "IMAX" else null, x.facts.codec, x.facts.sound, if (x.facts.dub) "מדובב" else null, x.bytes?.let(::weight)).joinToString(" · ", transform = ::sided).ifEmpty { x.title.replace('\n', ' ') },
+                    x.file, x.id == s.source?.id) { closeQuietly(); s.take(x) } }
+            }
+            if (s.sources.isEmpty() && s.pending == 0) entry("לא נמצאו מקורות", "לחיצה מחפשת שוב") { closeQuietly(); s.again() }
+        }
+    }
+    private fun closeQuietly() { redraw = null; panel.visibility = View.GONE; root.requestFocus() }
+
+    private fun subtitles() {
+        val s = sitting ?: return
+        panel("כתוביות", true) {
+            if (s.hasWords) entry("תזמון: ${if (s.delay > 0) "+" else ""}${"%.2f".format(java.util.Locale.US, s.delay)} שנ׳", if (s.synced) "סונכרן לבד. ימינה ושמאלה מזיזים" else "ימינה מאחר, שמאלה מקדים", turn = { s.shift(s.delay + it * 0.25) }) { s.shift(0.0); refill() }
+            entry("גודל: ${Prefs.size}%", "ימינה מגדיל, שמאלה מקטין", turn = { Prefs.put("wordsSize", (Prefs.size + it * 10).coerceIn(60, 200)); size() }) {}
+            entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
+            if (s.inners.isNotEmpty()) part("בתוך הסרט")
+            s.inners.sortedBy { rank(it.language) }.forEach { t -> entry(Tongue.name(t.language), t.name, t.id == s.inner) { s.pick(t, false) } }
+            s.outer.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(Tongue.name(code)); l.take(if (code == Prefs.language) 40 else 8).forEach { w -> entry(w.name ?: Tongue.name(code), w.addon, w == s.picked) { s.pick(w) } } }
+        }
+    }
+    private fun rank(l: String) = when (l) { Prefs.language -> 0; "he" -> 1; "en" -> 2; else -> 3 }
+
+    private fun sounds() {
+        val s = sitting ?: return
+        panel("שמע", true) {
+            if (s.isDubbed) entry("חזרה לשמע המקורי") { closeQuietly(); s.playUndubbed() } else s.dubbed?.let { d -> entry("דיבוב לעברית", listOfNotNull(d.facts.quality, d.addon).joinToString(" · ")) { closeQuietly(); s.playDubbed() } }
+            s.sounds.forEach { t -> entry(Tongue.name(t.language), t.name, t.on) { s.pick(t, true) } }
+        }
+    }
+
+    private fun episodes(season: Int? = null) {
+        val s = sitting ?: return; val n = season ?: s.episode?.season ?: 1
+        scope.launch {
+            val l = s.parts(n)
+            panel("עונה $n") {
+                s.allSeasons.filter { it != n }.let { o -> if (o.isNotEmpty()) entry("עונה אחרת", "ימינה ושמאלה, או לחיצה לבאה", turn = { d -> (if (d < 0) o.firstOrNull { it > n } else o.lastOrNull { it < n })?.let(::episodes) }) { episodes(o.firstOrNull { it > n } ?: o.first()) } }
+                l.forEach { e ->
+                    val spot = Store.reached(s.title, e.season, e.number)
+                    entry("${e.number}. ${sided(e.name ?: "פרק ${e.number}")}", listOfNotNull(if (!e.aired) "עוד לא עלה" else null, if (e.minutes > 0) "${e.minutes} דק׳" else null, if (Store.isSeen(s.title, e)) "נצפה" else spot?.let { "נעצר ב-${clock(it.at)}" }).joinToString(" · "),
+                        e.season == s.episode?.season && e.number == s.episode?.number) { if (e.aired) { closeQuietly(); s.go(e) } }
+                }
+            }
+        }
+    }
+
+    private fun more() {
+        val s = sitting ?: return
+        panel("עוד") {
+            entry("מקור מועדף: ${Prefs.rule(s.title).title}", if (s.series) "לכל הסדרה, מהפעם הבאה" else "מהפעם הבאה") { val r = SourceRule.entries; Prefs.put("rule.${s.title.key}", r[(Prefs.rule(s.title).ordinal + 1) % r.size].name); refill() }
+            entry("מילוי המסך: ${if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) "כן" else "לא"}", "מעלים פסים שחורים וחותך מעט מהצדדים") { screen.resizeMode = if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM; refill() }
+            entry("לעבור לבד לפרק הבא: ${if (Prefs.next) "כן" else "לא"}") { Prefs.put("autoNext", !Prefs.next); refill() }
+            entry("קפיצה: ${Prefs.jump} שניות") { Prefs.put("jump", when (Prefs.jump) { 10 -> 15; 15 -> 30; 30 -> 5; else -> 10 }); refill() }
+            entry("הכי גבוה: ${if (Prefs.most == 2160) "4K" else "${Prefs.most}p"}", "מהפעם הבאה") { Prefs.put("mostLines", when (Prefs.most) { 2160 -> 1080; 1080 -> 720; else -> 2160 }); refill() }
+        }
+    }
+
+    // MARK: others
+
+    private var beaten: Sitting? = null
+    /** Films have 24 pictures a second and most screens show 60, so some stand longer than others. If the owner wants, the screen itself changes. */
+    private fun beat() {
+        val s = sitting ?: return; if (!Prefs.rate || beaten === s) return
+        val f = s.player.videoFormat?.frameRate?.takeIf { it > 10 } ?: return
+        beaten = s
+        @Suppress("DEPRECATION") val d = windowManager.defaultDisplay; val now = d.mode
+        fun off(r: Float): Float { val k = Math.round(r / f); return if (k < 1) 9f else kotlin.math.abs(r / f - k) / k }
+        val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.minByOrNull { off(it.refreshRate) } ?: return
+        if (off(best.refreshRate) + 0.0005f < off(now.refreshRate)) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+    }
+
+    private var told = ""
+    /** The remote on the phone, and the TV itself, see what plays. */
+    private fun tellRemote() {
+        val s = sitting ?: return; val m = session ?: return
+        val e = s.episode; val id = "${s.title.key}|${e?.season}:${e?.number}|${s.length.toInt()}"
+        if (id != told) {
+            told = id
+            m.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, s.title.name).putString(MediaMetadata.METADATA_KEY_ARTIST, e?.let { "S${it.season}E${it.number}" } ?: s.title.year?.toString() ?: "")
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "${s.title.kind.id}:${s.title.tmdb}").putLong(MediaMetadata.METADATA_KEY_DURATION, (s.length * 1000).toLong()).build())
+        }
+        val st = if (s.stage != Stage.ON) PlaybackState.STATE_CONNECTING else if (s.paused) PlaybackState.STATE_PAUSED else if (s.waiting) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PLAYING
+        m.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_STOP or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or PlaybackState.ACTION_SKIP_TO_NEXT)
+            .setState(st, (s.time * 1000).toLong(), if (st == PlaybackState.STATE_PLAYING) 1f else 0f, SystemClock.elapsedRealtime()).build())
+    }
+
+    override fun json(source: Boolean): JSONObject = sitting!!.json(source)
+    override fun leave() = finish()
+
+    override fun onStop() { super.onStop(); if (!isFinishing) finish() }         // the home key: the place is kept, and the memory is free
+    override fun onDestroy() {
+        super.onDestroy()
+        if (Playing.now === this) Playing.now = null
+        hands.removeCallbacksAndMessages(null); scope.cancel(); sitting?.close(); sitting = null; session?.release()
+    }
+}

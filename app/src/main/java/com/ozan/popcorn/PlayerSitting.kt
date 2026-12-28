@@ -1,0 +1,550 @@
+package com.ozan.popcorn
+
+import android.content.Context
+import android.media.MediaCodecList
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** What to play. `source` and `words`: what already plays on the phone, so that nothing has to be looked for. */
+class Order(val title: Title, val episode: Episode?, val at: Double? = null, val source: JSONObject? = null, val words: JSONObject? = null, val choose: Boolean = false)
+
+enum class Stage { LOOKING, CHOOSING, STARTING, ON, TROUBLE }
+
+/** A track inside the video. */
+class Inner(val group: Tracks.Group, val index: Int, val language: String, val name: String, val on: Boolean, val text: Boolean) { val id get() = "${group.mediaTrackGroup.id}:$index" }
+
+/** What this streamer's own chips can show. */
+object Able {
+    private val decoders by lazy { runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder } }.getOrDefault(emptyList()) }
+    private fun hard(n: String) = !n.startsWith("OMX.google") && !n.startsWith("c2.android") && !n.contains(".sw.")
+    private fun shows(mime: String, w: Int, h: Int) = decoders.any { d -> hard(d.name) && d.supportedTypes.any { it.equals(mime, true) } &&
+        runCatching { d.getCapabilitiesForType(mime).videoCapabilities.isSizeSupported(w, h) }.getOrDefault(false) }
+    val av1 by lazy { shows(MimeTypes.VIDEO_AV1, 1920, 1080) }
+    val hevc by lazy { shows(MimeTypes.VIDEO_H265, 1920, 1080) }
+    val sharpest by lazy { if (shows(MimeTypes.VIDEO_H265, 3840, 2160) || shows(MimeTypes.VIDEO_H264, 3840, 2160)) 2160 else 1080 }
+    /** Learned while playing: kinds it said it knew and didn't. */
+    val refused = HashSet<String>()
+    fun knows(f: Facts) = f.codec !in refused && (f.codec != "AV1" || av1) && (f.codec != "HEVC" || hevc)
+}
+
+/** One sitting: finds the sources, starts the best one, goes to another when it fails, and remembers where it stopped. The same rules as on the phone. */
+@OptIn(UnstableApi::class)
+class Sitting(private val c: Context, order: Order, private val ui: Ui) {
+    interface Ui {
+        fun changed()                       // something in the list of facts below
+        fun say(text: String)               // a passing word
+        fun words(text: String)
+        fun pictures(cues: CueGroup?)       // words that are pictures, from inside the video
+        fun over()                          // the film ended, or there is nothing to go on to
+    }
+
+    var title = order.title; private set
+    var episode = order.episode; private set
+    var stage = Stage.LOOKING; private set
+    var trouble = ""; private set
+    var sources: List<Source> = emptyList(); private set
+    var pending = 0; private set
+    var tried = 0; private set
+    var source: Source? = null; private set
+    var inners: List<Inner> = emptyList(); private set
+    var sounds: List<Inner> = emptyList(); private set
+    var outer: List<OuterWords> = emptyList(); private set
+    var picked: OuterWords? = null; private set
+    var next: Episode? = null; private set
+    var delay = 0.0; private set
+    var synced = false; private set
+    var waiting = true; private set
+    var details: JSONObject? = null; private set
+    var length = 0.0; private set
+    var speed = 0.0; private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val got = AtomicLong()
+    private val heap = Runtime.getRuntime().maxMemory()
+    val player: ExoPlayer = ExoPlayer.Builder(c, DefaultRenderersFactory(c).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 180_000, 1_500, 4_000)
+            .setTargetBufferBytes(min(160L * 1024 * 1024, max(48L * 1024 * 1024, heap * 45 / 100)).toInt()).setPrioritizeTimeOverSizeThresholds(false).build())
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build()
+
+    private var ids = emptyList<String>()
+    private var root = emptyList<String>()
+    private var names = emptyList<String>()
+    private var original = ""
+    private var minutes: Int? = null
+    private var israeli = title.israeli
+    private var seasons = emptyMap<Int, Int>()
+    private val answers = LinkedHashMap<String, List<Source>>()
+    private val unanswered = HashSet<String>()
+    private val checked = HashSet<String>()
+    private val failed = HashSet<String>()
+    private val second = HashMap<String, Long>()
+    private var notices = 0
+    private var late = false
+    private var hand: Pair<String, Boolean>? = null
+    private var group: String? = null
+    private var held: Double? = null
+    private var foreign: Source? = null
+    private var ownChoice = false
+    private var soundSet = false
+    private var chosenWords = false
+    private var asked = false
+    private var byHand = false
+    private var warmed = false
+    private var hls = false
+    private var cues = emptyList<Cue>()
+    private var lines = ArrayList<Double>()
+    private val broken = HashSet<String>()
+    private var begunAt = 0.0
+    private var begun = 0L
+    private var saved = 0L
+    private var sought = 0L
+    private var stalls = ArrayList<Long>()
+    private var work: Job? = null; private var patience: Job? = null; private var guardian: Job? = null; private var finding: Job? = null
+    private var said = ""
+    private val now get() = SystemClock.elapsedRealtime()
+
+    val time get() = if (stage == Stage.ON || stage == Stage.STARTING) max(0.0, player.currentPosition / 1000.0) else held ?: 0.0
+    val buffered get() = player.bufferedPosition / 1000.0
+    val paused get() = !player.playWhenReady
+    val series get() = title.kind == Kind.SERIES
+    val isDubbed get() = source?.facts?.dub == true
+
+    companion object {
+        private class Heavy(val rate: Double, val kind: AddonKind, val at: Long)
+        private var heavy: Heavy? = null            // more than the network could carry, a while ago
+        private val facts = HashMap<String, JSONObject>()
+        private suspend fun known(path: String): JSONObject? = facts[path] ?: withContext(Dispatchers.IO) { Tmdb.get(path) ?: Tmdb.get(path) }?.also { if (facts.size > 40) facts.clear(); facts[path] = it }
+    }
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) = state(state)
+            override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!on) keep(); ui.changed() }
+            override fun onPlayerError(e: PlaybackException) = broke(e)
+            override fun onTracksChanged(t: Tracks) = tracks(t)
+            override fun onCues(g: CueGroup) = heard(g)
+        })
+        scope.launch { while (true) { delay(100); tick() } }
+        scope.launch { var before = 0L; while (true) { delay(1000); val n = got.get(); if (player.isLoading && n > before) came((n - before).toDouble()); before = n } }
+        val sent = order.source?.let { Source.sent(it, Addons.list) }
+        open(order.choose, sent, order.at, order.words)
+    }
+
+    // MARK: finding
+
+    private fun open(choose: Boolean, sent: Source? = null, at: Double? = null, given: JSONObject? = null) {
+        listOf(work, patience, guardian, finding).forEach { it?.cancel() }
+        stage = Stage.LOOKING; answers.clear(); unanswered.clear(); checked.clear(); failed.clear(); second.clear(); late = false; held = at; warmed = false; sources = emptyList()
+        tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
+        ui.changed()
+        // From the phone: it plays there already, so it can start here at once. The rest is looked for meanwhile.
+        if (sent != null) {
+            hand = sent.from.takeIf { f -> Addons.list.any { it.address == f } }?.let { it to sent.facts.dub }
+            play(sent, at, true)
+            given?.let { w -> w.text("url")?.let { u -> chosenWords = true; own(OuterWords(u, Tongue.code(w.optString("lang")), w.text("name"), w.optString("addon")), true); delay = w.optDouble("delay", 0.0); byHand = delay != 0.0 } }
+        }
+        work = scope.launch {
+            if (Addons.usable.isEmpty()) { if (sent == null) stop("עוד אין תוספים. מחברים אותם פעם אחת מהאייפון: בפופקורן ← הגדרות ← הטלוויזיה."); return@launch }
+            if (series && episode == null) episode = Store.last(title)?.let { Episode(it.season, it.episode, null, null, 0, null) } ?: Episode(1, 1, null, null, 0, null)
+            val d = known(Nuvio.details(title)); details = d
+            about(d); ui.changed()
+            val imdb = title.imdb(d)
+            root = listOfNotNull(imdb, "tmdb:${title.tmdb}"); ids = numbers(episode)
+            episode?.let { e -> launch { next = after(e); ui.changed() } }
+            val usable = Addons.usable.filter { it.pick("stream", title.kind.id, ids) != null }
+            unanswered += usable.map { it.address }; pending = unanswered.size
+            if (sent != null) words(sent)
+            if (!choose && sent == null) patience = launch { delay(Prefs.patience * 1000L); late = true; if (stage == Stage.LOOKING) best()?.let { play(it, held) } }
+            var torrents = 0; val silent = ArrayList<String>()
+            if (d == null && usable.isEmpty()) return@launch stop("אין חיבור לאינטרנט")
+            Addons.sources(title.kind.id, ids) { a -> launch {
+                pending--; unanswered -= a.addon.address; torrents += a.torrents; if (a.failed) silent += a.addon.name
+                answers[a.addon.address] = a.sources; line()
+                if (choose && stage == Stage.LOOKING) { if (sources.isNotEmpty()) stage = Stage.CHOOSING }
+                else if (stage == Stage.LOOKING) best()?.let { play(it, held) }
+                if (stage != Stage.LOOKING) steps().forEach(::check)
+                ui.changed()
+            } }
+        }
+        work?.invokeOnCompletion { e -> if (e == null) scope.launch {
+            if (stage != Stage.LOOKING || Addons.usable.isEmpty()) return@launch
+            pending = 0; unanswered.clear()
+            best()?.let { play(it, held) } ?: stop(if (answers.isNotEmpty() || sources.isEmpty()) "לא נמצאו מקורות" else "אין תשובה מהתוספים")
+        } }
+    }
+    private fun stop(why: String) { guardian?.cancel(); player.stop(); trouble = why; stage = Stage.TROUBLE; ui.changed() }
+
+    private fun numbers(e: Episode?) = root.map { it + if (e != null) ":${e.season}:${e.number}" else "" }
+    private fun line() { sources = Addons.list.flatMap { answers[it.address] ?: emptyList() } }
+
+    /** The language it was made in and its length: by these a dubbed source, or one that isn't the film at all, gives itself away. */
+    private suspend fun about(d: JSONObject?) {
+        minutes = episode?.minutes?.takeIf { it > 0 }; names = listOf(title.name, title.original).filter { it.isNotEmpty() }; original = Tongue.code(title.language)
+        if (d == null) return
+        if (minutes == null) minutes = d.optInt("runtime").takeIf { it > 0 } ?: d.optJSONArray("episode_run_time")?.ints()?.firstOrNull { it > 0 }
+        d.text("original_language")?.let { original = Tongue.code(it) }
+        names = (names + listOfNotNull(d.text("title"), d.text("name"), d.text("original_title"), d.text("original_name"))).distinct()
+        israeli = d.optJSONArray("origin_country")?.strings()?.contains("IL") == true || d.optJSONArray("production_countries")?.objects()?.any { it.optString("iso_3166_1") == "IL" } == true
+        seasons = d.optJSONArray("seasons")?.objects()?.filter { it.optInt("season_number") > 0 }?.associate { it.optInt("season_number") to it.optInt("episode_count") } ?: emptyMap()
+        // The English name is often the one in the names of the files.
+        if (original != "en") known("/${title.kind.tmdb}/${title.tmdb}?language=en-US")?.let { e -> names = (names + listOfNotNull(e.text("title"), e.text("name"))).distinct() }
+        episode?.let { e -> if (e.name == null) parts(e.season).firstOrNull { it.number == e.number }?.let { episode = it; if (it.minutes > 0) minutes = it.minutes } }
+    }
+    private val lists = HashMap<Int, List<Episode>>()
+    suspend fun parts(season: Int): List<Episode> = lists[season] ?: withContext(Dispatchers.IO) { Tmdb.episodes(title.tmdb, season) }.also { if (it.isNotEmpty()) lists[season] = it }
+    val allSeasons get() = seasons.keys.sorted()
+    private suspend fun after(e: Episode): Episode? {
+        parts(e.season).firstOrNull { it.number == e.number + 1 }?.let { return it.takeIf { x -> x.aired } }
+        return if (seasons.containsKey(e.season + 1)) parts(e.season + 1).firstOrNull()?.takeIf { it.aired } else null
+    }
+
+    private fun steps() = Step.plan(Addons.usable.map { it.address to it.kind }, Prefs.rule(title), Prefs.lead(israeli, series), Prefs.smart, hand)
+    /** Telegram is searched by name, so another film or episode may come up. The right one first, and of it the best picture. */
+    private fun check(step: Step) {
+        val new = step.from.filter { it !in checked && answers[it]?.firstOrNull()?.kind == AddonKind.telegram }
+        if (new.isEmpty()) return
+        for (a in new) answers[a] = Naming.ordered(answers[a]!!.map { it.copy(verdict = Naming.check(it.file, names, title.year, episode?.season, episode?.number)) })
+        checked += new; line()
+    }
+    private fun wanted(s: Source) = s.facts.dub && (hand?.second == true || (Prefs.smart && Prefs.rule(title) == SourceRule.dub))
+    /** Its own text says that it has only another language. */
+    private fun otherSound(s: Source) = Prefs.original && !wanted(s) && original.isNotEmpty() && s.facts.tongues.isNotEmpty() && original !in s.facts.tongues && "*" !in s.facts.tongues
+
+    /** The next source to play, or none as long as it is worth waiting for a better add-on. */
+    private fun best(): Source? {
+        val steps = steps(); val tired = sources.filter { it.id in failed }.groupBy { it.from }.filter { it.value.size >= 3 }.keys; val waits = stage == Stage.LOOKING && !late
+        for (s in steps) { check(s); pick(s, tired)?.let { return it }; if (waits && s.from.any { it in unanswered }) return null }
+        if (unanswered.isNotEmpty()) return null
+        for (s in steps) pick(s)?.let { return it }
+        // What is still on its way to the server, or speaks another language, waits for last.
+        for (s in steps) pick(s, last = true)?.let { return it }
+        return null
+    }
+
+    /** Inside one step the order is the add-on's own: the same release as the last episode, else the first that this network and this streamer can carry. */
+    private fun pick(step: Step, without: Set<String> = emptySet(), last: Boolean = false, sure: Boolean = false, dubs: Boolean = true): Source? {
+        val all = sources.filter { s -> s.from in step.from && s.from !in without && s.id !in failed && !s.facts.fake && s.verdict != Naming.Verdict.WRONG && (!step.dub || s.facts.dub) && (dubs || !s.facts.dub) &&
+            (!sure || s.verdict == Naming.Verdict.RIGHT) && (last || (!s.facts.slow && Able.knows(s.facts) && (step.dub || !otherSound(s)))) }
+        val most = min(Prefs.most, Able.sharpest); val list = all.filter { it.facts.lines <= most }.ifEmpty { all }; val light = list.filter(::fits)
+        if (light.isEmpty()) return list.minByOrNull { rate(it) ?: Double.MAX_VALUE }
+        val first = light[0]
+        group?.let { g -> light.firstOrNull { it.group == g && it.verdict == first.verdict }?.let { return it } }
+        if (Prefs.imax && !first.facts.imax) light.firstOrNull { it.facts.imax && it.facts.lines == first.facts.lines && it.verdict == first.verdict }?.let { return it }
+        return first
+    }
+
+    private fun rate(s: Source): Double? { val sec = if (length > 0 && s == source) length else (minutes ?: if (series) 45 else 110) * 60.0; return s.bytes?.let { it / sec } }
+    private fun fits(s: Source): Boolean {
+        val r = rate(s) ?: return true
+        heavy?.let { if (it.kind == s.kind && now - it.at < 1_200_000 && r > it.rate * 0.7) return false }
+        return Prefs.carries(s.kind)?.let { r * 1.35 < it } ?: true
+    }
+    private var measured = 0; private var told = 0L
+    private fun came(v: Double) {
+        speed = if (speed == 0.0) v else speed * 0.7 + v * 0.3
+        val k = source?.kind ?: return
+        if (++measured < 8 || now - told < 10_000) return
+        told = now; Prefs.carried(Prefs.carries(k)?.let { it * 0.6 + speed * 0.4 } ?: speed, k)
+    }
+
+    // MARK: playing
+
+    /** By hand. The same add-on, and the same kind of sound, goes on in the next episodes. */
+    fun take(s: Source) { hand = s.from to s.facts.dub; patience?.cancel(); play(s, null, true) }
+
+    private fun play(s: Source, from: Double? = null, chosen: Boolean = false, keepWay: Boolean = false) {
+        val at = from ?: if (stage == Stage.ON || stage == Stage.STARTING) time else Store.spot(title, episode)
+        if (source != s || stage == Stage.ON) tried++
+        ownChoice = chosen || (ownChoice && source == s); soundSet = false; begunAt = at; begun = now; measured = 0; speed = 0.0; stalls.clear(); length = 0.0; held = null
+        if (!keepWay) hls = (s.filename ?: s.url).substringBefore('?').endsWith(".m3u8", true) || ".m3u8" in s.url
+        source = s; stage = Stage.STARTING; waiting = true; inners = emptyList(); sounds = emptyList()
+        val lang = if (wanted(s)) "he" else if (Prefs.original) original else ""
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setPreferredAudioLanguage(lang.ifEmpty { null })
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(null).setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(25_000).setTransferListener(counter)
+            .setUserAgent(s.headers.entries.firstOrNull { it.key.equals("user-agent", true) }?.value ?: "Popcorn").setDefaultRequestProperties(s.headers.filterKeys { !it.equals("user-agent", true) })
+        val item = MediaItem.Builder().setUri(s.url).apply { if (hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
+        player.setMediaSource(DefaultMediaSourceFactory(DefaultDataSource.Factory(c, http)).createMediaSource(item), if (at > 1) (at * 1000).toLong() else C.TIME_UNSET)
+        player.playWhenReady = true
+        player.prepare()
+        watchOver(30)
+        if (ids.isNotEmpty()) words(s)
+        Store.opened(title, episode)
+        ui.changed()
+    }
+    private val counter = object : TransferListener {
+        override fun onTransferInitializing(s: DataSource, d: DataSpec, n: Boolean) {}
+        override fun onTransferStart(s: DataSource, d: DataSpec, n: Boolean) {}
+        override fun onBytesTransferred(s: DataSource, d: DataSpec, n: Boolean, bytes: Int) { got.addAndGet(bytes.toLong()) }
+        override fun onTransferEnd(s: DataSource, d: DataSpec, n: Boolean) {}
+    }
+
+    /** A source that gives nothing for so long is left for the next one. */
+    private fun watchOver(seconds: Int) { guardian?.cancel(); guardian = scope.launch { delay(seconds * 1000L); fail() } }
+
+    private fun state(s: Int) {
+        when (s) {
+            Player.STATE_READY -> {
+                val l = player.duration.takeIf { it > 0 }?.let { it / 1000.0 } ?: 0.0
+                // A few seconds that say "the file is still being downloaded" come in place of the film. No film is that short.
+                if (stage == Stage.STARTING && l > 0 && l < (minutes?.let { min(600.0, it * 60 * 0.35) } ?: if (series) 120.0 else 600.0)) return notice()
+                if (l > 0) length = l
+                stage = Stage.ON; waiting = false; guardian?.cancel()
+            }
+            Player.STATE_BUFFERING -> if (stage == Stage.ON && !waiting) { waiting = true; watchOver(40); if (now - sought > 6000) ranOut() }
+            Player.STATE_ENDED -> ended()
+            else -> {}
+        }
+        ui.changed()
+    }
+
+    private fun broke(e: PlaybackException) {
+        val s = source ?: return
+        // A list of parts that didn't say what it is.
+        if (!hls && stage == Stage.STARTING && e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) { hls = true; return play(s, begunAt, ownChoice, true) }
+        if (e.errorCode in 4001..4005 && stage == Stage.STARTING) s.facts.codec?.let { if (it != "H.264") Able.refused += it }
+        fail()
+    }
+
+    private fun fail() {
+        val s = source ?: return; val at = time
+        // It already played well, so this is only a hiccup: the same source once more, from the same place.
+        if (at - begunAt > 30 && length > 0 && now - (second[s.id] ?: -200_000L) > 180_000) { second[s.id] = now; return play(s, at, ownChoice) }
+        leave(s, at, "המקור לא מגיב, עובר לבא")
+    }
+    private fun notice() { val s = source ?: return; notices++; leave(s, begunAt, "המקור לא מוכן, עובר לבא") }
+
+    private fun leave(s: Source, at: Double, saying: String) {
+        guardian?.cancel(); failed += s.id
+        val n = if (failed.size - notices < 6 && notices < 12) best() else null
+        val f = foreign
+        when {
+            n != null -> { ui.say(saying); play(n, at) }
+            (unanswered.isNotEmpty() || work?.isActive == true) && failed.size - notices < 6 -> { player.stop(); stage = Stage.LOOKING; late = true; held = at; ui.changed() }
+            f != null -> { foreign = null; ui.say("לא נמצא מקור עם השמע המקורי"); play(f, at, true) }
+            else -> stop(if (notices > 0 && notices == failed.size) "המקורות עוד יורדים לשרת. כדאי לנסות שוב בעוד כמה דקות." else "אף מקור לא עבד. אפשר לבחור אחר מהרשימה.")
+        }
+    }
+
+    /** The film stopped to load. Twice in two minutes means that this source is more than the network can carry. */
+    private fun ranOut() {
+        val s = source ?: return
+        if (now - begun < 8000 || buffered - time > 10) return
+        stalls.add(now); stalls.removeAll { now - it > 120_000 }
+        if (stalls.size < 2) return
+        stalls.clear()
+        val r = rate(s) ?: return ui.say("הרשת איטית למקור הזה")
+        heavy = Heavy(r, s.kind, now)
+        val most = if (speed > 50_000) min(r * 0.7, speed * 0.85) else r * 0.6
+        // A dub stays a dub, and what was chosen by hand stays with its add-on.
+        val lighter = sources.filter { o -> o.id !in failed && !o.facts.slow && !o.facts.fake && o.verdict != Naming.Verdict.WRONG && Able.knows(o.facts) && !otherSound(o) && o.id != s.id && (rate(o) ?: Double.MAX_VALUE) < r * 0.75 &&
+            (!wanted(s) || o.facts.dub) && (!ownChoice || (o.from == s.from && o.facts.dub == s.facts.dub)) }
+        val light = lighter.filter { rate(it)!! <= most }
+        val n = steps().firstNotNullOfOrNull { step -> light.filter { it.from in step.from && (!step.dub || it.facts.dub) }.maxWithOrNull(compareBy({ it.facts.lines }, { if (it.facts.imax) 1 else 0 })) }
+            ?: lighter.minByOrNull { rate(it)!! } ?: return ui.say("הרשת איטית למקור הזה, ואין קל יותר")
+        ui.say("הרשת איטית למקור הזה, עובר לקל יותר"); play(n, time)
+    }
+
+    private fun ended() {
+        if (length <= 0) return notice()
+        if (time < length * 0.8) return fail()              // the source was cut off in the middle
+        Store.put(title, episode, length, length, true)
+        val n = next
+        if (n != null && Prefs.next) go(n) else ui.over()
+    }
+
+    /** Another episode, from the same release where there is one. */
+    fun go(e: Episode) { keep(); group = source?.group; player.stop(); episode = e; ownChoice = false; Store.opened(title, e); open(false) }
+    fun again() = open(false, at = held)
+    fun choose() = open(true)
+
+    private fun tick() {
+        if (stage != Stage.ON) return
+        val t = time
+        if (picked != null) { val w = Words.at(t - delay, cues); if (w != said) { said = w; ui.words(w) } }
+        val n = next
+        if (!warmed && Prefs.next && n != null && length > 300 && length - t < 150) { warmed = true; Addons.warm(title.kind.id, numbers(n)) }
+        if (!paused && !waiting && now - saved > 5000) { val old = saved / 30_000; saved = now; Store.put(title, episode, t, length, saved / 30_000 != old) }
+    }
+    fun keep() { if (stage == Stage.ON && time > 5) Store.put(title, episode, time, length, true) }
+
+    // MARK: control
+
+    fun toggle() { if (player.playWhenReady) player.pause() else player.play() }
+    fun seek(to: Double, rough: Boolean = false) {
+        val t = max(0.0, if (length > 0) min(to, length - 1) else to)
+        sought = now; said = ""; ui.words("")
+        player.setSeekParameters(if (rough) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
+        player.seekTo((t * 1000).toLong())
+    }
+
+    // MARK: sound and words
+
+    private fun tracks(t: Tracks) {
+        if (stage != Stage.STARTING && stage != Stage.ON || t.isEmpty) return
+        val s = source ?: return
+        // This streamer has no eyes, or no ears, for it.
+        for ((type, what) in listOf(C.TRACK_TYPE_VIDEO to "סוג הווידאו", C.TRACK_TYPE_AUDIO to "סוג השמע")) if (t.containsType(type) && !t.isTypeSupported(type, true)) {
+            if (type == C.TRACK_TYPE_VIDEO) s.facts.codec?.let { if (it != "H.264") Able.refused += it }
+            scope.launch { if (source == s) leave(s, max(begunAt, time), "הסטרימר לא מכיר את $what הזה, עובר לבא") }
+            return
+        }
+        fun of(type: Int) = t.groups.filter { it.type == type }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it, true) }.map { i ->
+            val f = g.getTrackFormat(i); val mime = f.sampleMimeType ?: ""
+            val more = listOfNotNull(f.label, if (type == C.TRACK_TYPE_AUDIO) (f.codecs ?: mime.substringAfter('/')).uppercase() else null, if (type == C.TRACK_TYPE_AUDIO && f.channelCount > 0) "${f.channelCount} ערוצים" else null)
+            Inner(g, i, Tongue.code(f.language), more.joinToString(" · "), g.isTrackSelected(i), listOf("pgs", "vobsub", "dvb", "dvd").none { it in mime.lowercase() || it in (f.codecs ?: "").lowercase() })
+        } }
+        val new = inners.isEmpty()
+        inners = of(C.TRACK_TYPE_TEXT); sounds = of(C.TRACK_TYPE_AUDIO)
+        scope.launch { if (source == s) { hearOriginal(); if (new) choose1() ; ui.changed() } }
+    }
+
+    private fun override(t: Inner?, type: Int) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(type).apply { if (t != null) setOverrideForType(TrackSelectionOverride(t.group.mediaTrackGroup, t.index)) }.build()
+    }
+    fun pick(t: Inner, sound: Boolean) {
+        if (sound) { soundSet = true; override(t, C.TRACK_TYPE_AUDIO) } else { chosenWords = true; own(null, false); inner = t.id; override(t, C.TRACK_TYPE_TEXT) }
+        ui.changed()
+    }
+    fun pick(w: OuterWords?) { chosenWords = true; inner = null; own(w, true); ui.changed() }
+    /** The track inside the video whose words are shown. */
+    var inner: String? = null; private set
+
+    /** The film speaks its own language. A source that has only another one is left, unless the owner chose it. */
+    private fun hearOriginal() {
+        val s = source ?: return
+        if (soundSet || sounds.isEmpty()) return
+        if (wanted(s)) { soundSet = true; sounds.firstOrNull { it.language == "he" }?.let { if (!it.on) override(it, C.TRACK_TYPE_AUDIO) }; return }
+        if (!Prefs.original || original.isEmpty()) return
+        soundSet = true
+        val extra = Regex("comment|descri|director|isolated", RegexOption.IGNORE_CASE)
+        val mine = sounds.filter { it.language == original }; val unknown = sounds.filter { it.language in setOf("", "und", "mul", "mis", "zxx", "qaa") }
+        val t = mine.firstOrNull { it.on && !extra.containsMatchIn(it.name) } ?: mine.firstOrNull { !extra.containsMatchIn(it.name) } ?: mine.firstOrNull() ?: unknown.firstOrNull { it.on } ?: unknown.firstOrNull()
+        if (t != null) { if (!t.on) override(t, C.TRACK_TYPE_AUDIO) }
+        else if (!ownChoice) { if (foreign == null) foreign = s; leave(s, max(begunAt, time), "אין במקור הזה שמע מקורי, עובר לבא") }
+    }
+
+    private fun words(s: Source) {
+        finding?.cancel()
+        finding = scope.launch { outer = Addons.words(title.kind.id, ids, s).let { l -> picked?.takeIf { p -> l.none { it.url == p.url } }?.let { listOf(it) + l } ?: l }; asked = true; choose1(); ui.changed() }
+    }
+
+    /** Inside the video they are always in time, so those come first; then the add-ons'. */
+    private fun choose1() {
+        val want = Prefs.language; val s = source ?: return
+        if (chosenWords) { listen(); return }
+        if (want.isEmpty() || (wanted(s) && want == "he")) return
+        val t = inners.firstOrNull { it.language == want }
+        when {
+            t != null -> { own(null, false); inner = t.id; override(t, C.TRACK_TYPE_TEXT) }
+            picked != null || inner != null && inners.any { it.id == inner } -> listen()
+            else -> outer.firstOrNull { it.language == want && it.url !in broken }?.let { own(it, true) } ?: run {
+                // No Hebrew anywhere: English is better than nothing.
+                if (asked && want == "he") inners.firstOrNull { it.language == "en" }?.let { inner = it.id; override(it, C.TRACK_TYPE_TEXT) } ?: outer.firstOrNull { it.language == "en" && it.url !in broken }?.let { own(it, true) }
+            }
+        }
+    }
+
+    private fun own(w: OuterWords?, load: Boolean) {
+        picked = w; cues = emptyList(); lines.clear(); said = ""; ui.words(""); ui.pictures(null)
+        if (w != null) inner = null
+        if (w == null && inner == null) override(null, C.TRACK_TYPE_TEXT)
+        listen()
+        if (w == null || !load) return
+        scope.launch {
+            val (d, why) = Addons.bytes(w.url)
+            val l = withContext(Dispatchers.Default) { d?.let { Words.parse(Words.text(Words.open(it))) } ?: emptyList() }
+            if (picked != w) return@launch
+            if (l.isNotEmpty()) { cues = l; return@launch ui.changed() }
+            broken += w.url; picked = null
+            // Another file in the same language, a few times.
+            outer.firstOrNull { it.language == w.language && it.url !in broken }?.takeIf { broken.size < 6 }?.let { return@launch own(it, true) }
+            ui.say("הכתוביות לא נטענו: ${why.ifEmpty { "סוג קובץ לא מוכר" }}"); ui.changed()
+        }
+    }
+    val hasWords get() = cues.isNotEmpty()
+
+    /** A track inside the video, of any language, keeps the time for the add-ons' words. It isn't shown. */
+    private fun listen() {
+        if (picked == null || !Prefs.sync || byHand) return
+        val t = inners.filter { it.text }.let { l -> l.firstOrNull { "forced" !in it.name.lowercase() } ?: l.firstOrNull() } ?: return
+        if (!t.on) override(t, C.TRACK_TYPE_TEXT)
+    }
+    private fun heard(g: CueGroup) {
+        if (picked != null) {
+            if (g.cues.isEmpty() || !Prefs.sync || byHand || cues.isEmpty()) return
+            val t = g.presentationTimeUs / 1e6
+            if (lines.any { abs(it - t) < 0.05 }) return
+            lines.add(t); if (lines.size > 16) lines.removeAt(0)
+            val now = ArrayList(lines); val file = cues; val from = picked
+            scope.launch {
+                val d = withContext(Dispatchers.Default) { Sync.delay(now, file) } ?: return@launch
+                if (byHand || picked != from) return@launch
+                if (abs(d - delay) > 0.15) { delay = Math.round(d * 100) / 100.0; ui.say("הכתוביות סונכרנו") }
+                synced = true
+            }
+            return
+        }
+        if (inner == null) return
+        val text = g.cues.mapNotNull { it.text?.toString() }.filter { it.isNotBlank() }
+        ui.pictures(g.takeIf { x -> x.cues.any { it.bitmap != null } })
+        ui.words(text.joinToString("\n") { Words.clean(it).lines().joinToString("\n") { l -> Words.straight(l) } })
+    }
+    /** By the owner. From then on nothing changes it by itself. */
+    fun shift(to: Double) { byHand = true; synced = false; delay = Math.round(to.coerceIn(-300.0, 300.0) * 100) / 100.0; said = ""; ui.changed() }
+
+    // MARK: the Hebrew dub
+
+    private var undubbed: Source? = null
+    /** The best dubbed file of exactly this film or episode. Only when its own name says so, and never for what was made in Hebrew. */
+    val dubbed: Source? get() = if (original == "he") null else Addons.usable.filter { it.kind == AddonKind.telegram && it.address in checked }.map { it.address }.toSet().takeIf { it.isNotEmpty() }?.let { pick(Step(it, true), sure = true) }
+    fun playDubbed() { val s = dubbed ?: return; undubbed = source; ui.say("עובר לדיבוב בעברית"); chosenWords = false; own(null, false); take(s) }
+    fun playUndubbed() {
+        val there = undubbed?.takeIf { u -> u.id !in failed && sources.any { it.id == u.id } }
+        val s = there ?: Step.plan(Addons.usable.map { it.address to it.kind }, SourceRule.auto, Prefs.lead(israeli, series), Prefs.smart, null).firstNotNullOfOrNull { pick(it, dubs = false) } ?: return ui.say("לא נמצא מקור עם השמע המקורי")
+        ui.say("חוזר לשמע המקורי"); take(s)
+    }
+
+    /** For the phone. */
+    fun json(whole: Boolean): JSONObject = JSONObject().put("t", title.json()).put("s", episode?.season ?: 0).put("e", episode?.number ?: 0).put("name", episode?.name ?: "").put("at", time).put("l", length).put("paused", paused).put("on", stage == Stage.ON)
+        .apply { if (whole) { source?.let { put("source", it.json()) }; picked?.let { put("words", JSONObject().put("url", it.url).put("lang", it.language).put("name", it.name ?: "").put("delay", delay)) } } }
+
+    fun close() { keep(); scope.cancel(); player.release() }
+}
+
+/** By IMDb number when there is one, since most sources know only that. */
+fun Title.imdb(d: JSONObject?): String? = d?.optJSONObject("external_ids")?.text("imdb_id")?.takeIf { it.startsWith("tt") }

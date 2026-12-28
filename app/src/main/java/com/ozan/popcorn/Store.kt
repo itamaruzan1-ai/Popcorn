@@ -19,6 +19,11 @@ object Store {
     /** What you marked as seen: a movie has the part "m", a series "2:5". Unmarking keeps the time, with a minus. */
     private class Seen(val title: Title, val parts: HashMap<String, Long>)
     private val seen = LinkedHashMap<String, Seen>()
+    /** Where a film or an episode stopped in the player here, or on the phone. */
+    class Spot(val at: Double, val length: Double, val date: Long) { val share get() = if (length > 0) (at / length).coerceIn(0.0, 1.0) else 0.0 }
+    private class Watched(val title: Title, val parts: HashMap<String, Spot>)
+    private val watched = LinkedHashMap<String, Watched>()
+    const val ENOUGH = 0.9
     @Volatile var stamp = 0; private set
 
     fun init(c: Context) {
@@ -32,10 +37,49 @@ object Store {
             val t = Title.saved(o.getJSONObject("t")); val p = o.getJSONObject("p")
             seen[t.key] = Seen(t, HashMap<String, Long>().apply { p.keys().forEach { put(it, p.optLong(it)) } })
         }
+        j.optJSONArray("spots")?.objects()?.forEach { o -> spot(o)?.let { (t, part, s) -> watched.getOrPut(t.key) { Watched(t, HashMap()) }.parts[part] = s } }
         j.optJSONArray("recent")?.objects()?.forEach { o ->
             val t = Title.saved(o.getJSONObject("t"))
             recent[t.key] = Recent(t, o.optLong("d"), o.optInt("s"), o.optInt("e"))
         }
+    }
+
+    private fun spot(o: JSONObject): Triple<Title, String, Spot>? {
+        val t = Title.saved(o.optJSONObject("t") ?: return null); val length = o.optDouble("l", 0.0); val at = o.optDouble("at", -1.0)
+        if (t.tmdb == 0 || length < 60 || at < 0) return null
+        return Triple(t, if (o.optInt("e") > 0) "${o.optInt("s")}:${o.optInt("e")}" else "m", Spot(at, length, o.optLong("d")))
+    }
+    private fun json(t: Title, part: String, s: Spot): JSONObject {
+        val p = part.split(":").mapNotNull { it.toIntOrNull() }
+        return JSONObject().put("t", t.json()).put("s", p.getOrElse(0) { 0 }).put("e", p.getOrElse(1) { 0 }).put("at", s.at).put("l", s.length).put("d", s.date)
+    }
+    /** Where to go on from. Not from the first moments, and not from the closing titles. */
+    @Synchronized fun spot(t: Title, e: Episode?): Double = watched[t.key]?.parts?.get(part(e))?.takeIf { it.at > 20 && it.share < ENOUGH }?.let { maxOf(0.0, it.at - 4) } ?: 0.0
+    @Synchronized fun reached(t: Title, season: Int, episode: Int): Spot? = watched[t.key]?.parts?.get(if (episode > 0) "$season:$episode" else "m")
+    /** `keep`: also on the disk; not every few seconds. */
+    @Synchronized fun put(t: Title, e: Episode?, at: Double, length: Double, keep: Boolean) {
+        if (length < 60 || at < 0) return
+        val s = Spot(at, length, System.currentTimeMillis()); val k = part(e)
+        watched.getOrPut(t.key) { Watched(t.copy(place = null, reason = null), HashMap()) }.parts[k] = s
+        val done = s.share >= ENOUGH && (seen[t.key]?.parts?.get(k) ?: 0) <= 0
+        if (done) seen.getOrPut(t.key) { Seen(t.copy(place = null, reason = null), HashMap()) }.parts[k] = s.date
+        if (keep || done) save()
+    }
+    /** What changed since then, for the phone. */
+    @Synchronized fun since(date: Long): List<JSONObject> = watched.values.flatMap { w -> w.parts.filter { it.value.date > date }.map { it.value.date to json(w.title, it.key, it.value) } }.sortedByDescending { it.first }.take(300).map { it.second }
+    /** From the phone. The later one counts. */
+    @Synchronized fun merge(l: List<JSONObject>) {
+        var any = false; val now = System.currentTimeMillis()
+        for (o in l) {
+            val (t, k, s) = spot(o) ?: continue
+            val w = watched.getOrPut(t.key) { Watched(t, HashMap()) }
+            if ((w.parts[k]?.date ?: 0) >= s.date || s.date > now + 86_400_000) continue
+            w.parts[k] = s; any = true
+            if (s.share >= ENOUGH && (seen[t.key]?.parts?.get(k) ?: 0) == 0L) seen.getOrPut(t.key) { Seen(t, HashMap()) }.parts[k] = s.date
+            val p = k.split(":").mapNotNull { it.toIntOrNull() }
+            if ((recent[t.key]?.date ?: 0) < s.date) recent[t.key] = Recent(t, s.date, p.getOrElse(0) { 0 }, p.getOrElse(1) { 0 })
+        }
+        if (any) save()
     }
 
     private fun part(e: Episode?) = if (e == null) "m" else "${e.season}:${e.number}"
@@ -76,6 +120,7 @@ object Store {
             .put("votes", JSONArray(votes.values.map { JSONObject().put("t", it.title.json()).put("v", it.vote?.name ?: "").put("d", it.date) }))
             .put("recent", JSONArray(recent.values.map { JSONObject().put("t", it.title.json()).put("d", it.date).put("s", it.season).put("e", it.episode) }))
             .put("seen", JSONArray(seen.values.map { s -> JSONObject().put("t", s.title.json()).put("p", JSONObject().apply { s.parts.forEach { (k, v) -> put(k, v) } }) }))
+            .put("spots", JSONArray(watched.values.flatMap { w -> w.parts.map { json(w.title, it.key, it.value) } }.sortedByDescending { it.optLong("d") }.take(600)))
         val part = File(file.path + ".part")
         runCatching { part.writeText(j.toString()); part.renameTo(file) }
     }

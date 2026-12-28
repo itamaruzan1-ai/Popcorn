@@ -1,5 +1,6 @@
 package com.ozan.popcorn
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -36,7 +37,7 @@ fun Title.facts(vararg more: String?) = (listOf(if (rating > 0 && votes > 10) "�
 fun Title.genreLine() = Taste.common(genres).distinct().mapNotNull { genreNames[it] }.take(3).joinToString(" · ")
 
 /** A grid of posters, or shelves, with a word in the middle while there is nothing. */
-class Waiting(a: MainActivity) : LinearLayout(a) {
+class Waiting(a: Context) : LinearLayout(a) {
     private val text = a.label(17f, DIM, R.font.rubik_medium, 3).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; gravity = Gravity.CENTER }
     private val popping = PopcornView(a)
     private val empty = ImageView(a).apply { setImageResource(R.drawable.bucket_empty); visibility = View.GONE }
@@ -87,7 +88,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
             addView(a.label(20f, CREAM, R.font.rubik_black).apply { text = "פופקורן" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(26) })
             fun add(v: View) = addView(v, LinearLayout.LayoutParams(WRAP, dp(38)).apply { marginEnd = dp(10) })
             kinds.values.forEach(::add)
-            add(a.pill("חיפוש") { a.push(SearchScreen(a)) }); add(a.pill("הרשימה שלי") { a.push(MineScreen(a)) })
+            add(a.pill("חיפוש") { a.push(SearchScreen(a)) }); add(a.pill("הרשימה שלי") { a.push(MineScreen(a)) }); add(a.pill("הגדרות") { a.push(SetupScreen(a)) })
         }, FrameLayout.LayoutParams(MATCH, WRAP))
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
@@ -150,10 +151,10 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         if (rails.isEmpty()) return
         val rows = arrayListOf<Row>(rails.first().row())
         rows += Row.Shelf("hubs", "שירותי הסטרימינג", Catalog.hubs.map { Item.Tile("hub:${it.id}", ltr(it.title), it.tint, logos[it.id], true) })
-        // Nuvio doesn't tell how far you got, so this is what was opened last and isn't marked as seen.
         val recent = Store.recents().filter { it.title.kind == kind && !(kind.movies && Store.isSeen(it.title)) }.take(20)
         if (recent.isNotEmpty()) rows += Row.Shelf("recent", "המשך צפייה", recent.map {
-            Item.Wide(it.title, if (it.season > 0) "עונה ${it.season} · פרק ${it.episode}" else listOfNotNull(it.title.year?.toString(), it.title.genreLine().ifEmpty { null }).joinToString(" · "))
+            Item.Wide(it.title, Store.reached(it.title, it.season, it.episode)?.takeIf { s -> s.at > 20 && s.share < Store.ENOUGH }?.let { s -> (if (it.season > 0) "ע${it.season} פ${it.episode} · " else "") + "נשארו ${maxOf(1, ((s.length - s.at) / 60).toInt())} דק׳" }
+                ?: if (it.season > 0) "עונה ${it.season} · פרק ${it.episode}" else listOfNotNull(it.title.year?.toString(), it.title.genreLine().ifEmpty { null }).joinToString(" · "))
         })
         val mine = Store.wanted().filter { it.kind == kind }
         if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it) })
@@ -455,7 +456,8 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
     }
 
     override fun shown(first: Boolean) {
-        if (!first) {   // back from Nuvio: the next one to watch may be another
+        if (!first) {   // back from the film: the next one to watch may be another
+            if (t.kind.movies) marks()
             if (t.kind == Kind.SERIES) {
                 pick(); build()
                 looked?.let { e -> if (e.season != season) turn(e.season) else parts.indexOfFirst { it.number == e.number }.takeIf { it >= 0 }?.let { adapter.place("parts$season", it) } }
@@ -536,15 +538,13 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         val v = Store.vote(t)
         want.text = if (v == Vote.want) "ברשימה" else "לרשימה"; want.icon(if (v == Vote.want) R.drawable.ic_check else R.drawable.ic_plus)
         liked.text = "אהבתי"; liked.icon(if (v == Vote.liked) R.drawable.ic_heart_full else R.drawable.ic_heart); seen.isSelected = Store.isSeen(t); seen.icon(if (seen.isSelected) R.drawable.ic_check else R.drawable.ic_eye)
+        if (t.kind.movies) Store.spot(t, null).let { play.text = if (it > 0) "המשך מ-${clock(it)}" else "נגן" }
         want.isSelected = v == Vote.want; liked.isSelected = v == Vote.liked; no.isSelected = v == Vote.disliked
     }
     private fun toggle(v: Vote) { Store.set(if (Store.vote(t) == v) null else v, t); marks() }
 
     private fun start(e: Episode?) {
-        scope.launch {
-            val d = details ?: ready.await()
-            Nuvio.play(a, t, Nuvio.target(t, d), e)
-        }
+        Start.play(a, t, e)
     }
 
     private fun video(): String? {

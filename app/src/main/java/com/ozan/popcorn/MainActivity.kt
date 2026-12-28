@@ -31,8 +31,7 @@ abstract class Screen(val a: MainActivity) {
     fun title(t: Title) = a.push(TitleScreen(a, t))
     fun quickPlay(t: Title) {
         if (t.kind == Kind.SERIES) return title(t)
-        Toast.makeText(a, "פותח ב-Nuvio: ${t.name}", Toast.LENGTH_SHORT).show()
-        scope.launch { Nuvio.play(a, t, Nuvio.target(t, Tmdb.get(Nuvio.details(t))), null) }
+        Start.play(a, t, null)
     }
 }
 
@@ -56,6 +55,7 @@ class MainActivity : Activity() {
         val (kind, id) = place.substringBefore(':') to place.substringAfter(':', "").toIntOrNull()
         when {
             place == "search" -> push(SearchScreen(this))
+            place == "setup" -> push(SetupScreen(this))
             id != null -> stack.last().scope.launch {
                 Tmdb.one(if (kind == "movie") Kind.MOVIE else Kind.SERIES, id)?.let { push(TitleScreen(this@MainActivity, it)) }
             }
