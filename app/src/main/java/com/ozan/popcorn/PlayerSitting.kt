@@ -61,6 +61,39 @@ object Able {
     fun knows(f: Facts) = f.codec !in refused && (f.codec != "AV1" || av1) && (f.codec != "HEVC" || hevc)
 }
 
+/** The network itself, whatever the source is. */
+enum class Line { FINE, WEAK, GONE }
+
+object Meter {
+    /** Slower than this may be too slow for some film. Above it a short test can't tell how fast the network really is. */
+    const val PLENTY = 2_500_000.0
+    private var seen = 0.0 to -1_000_000L
+    /** Bytes a second, when it was seen to be weak in the last minutes. */
+    val weak: Double? get() = seen.takeIf { SystemClock.elapsedRealtime() - it.second < 240_000 && it.first < PLENTY }?.first
+    private val client by lazy { Net.client.newBuilder().cache(null).connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS).readTimeout(6, java.util.concurrent.TimeUnit.SECONDS).callTimeout(9, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    /** A picture of the film, from where all the pictures come. Bytes a second, or null when nobody answers. */
+    suspend fun measure(picture: String?): Double? = withContext(Dispatchers.IO) {
+        runCatching {
+            client.newCall(okhttp3.Request.Builder().url("https://image.tmdb.org/t/p/original/${picture?.substringAfterLast('/') ?: ""}").build()).execute().use { r ->
+                val s = r.body!!.byteStream(); val b = ByteArray(32_768); var n = 0; var first = 0L
+                while (n < 1_500_000) { val k = s.read(b); if (k < 0) break; if (n == 0) first = SystemClock.elapsedRealtime(); n += k; if (SystemClock.elapsedRealtime() - first > 4000) break }
+                val t = (SystemClock.elapsedRealtime() - first) / 1000.0
+                if (n > 60_000 || (n > 0 && t > 2)) n / max(t, 0.05) else PLENTY
+            }
+        }.getOrNull()?.also { seen = it to SystemClock.elapsedRealtime() }
+    }
+    suspend fun back(picture: String?) { while (true) { delay(2500); if (measure(picture) != null) return } }
+}
+
+/** When the film ran out on a weak network, it collects more before it goes on. */
+@OptIn(UnstableApi::class)
+private class Patient(bytes: Int) : DefaultLoadControl(androidx.media3.exoplayer.upstream.DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE), 50_000, 180_000, 1_500, 4_000, bytes, false, 0, false) {
+    @Volatile var seconds = 0
+    override fun shouldStartPlayback(p: androidx.media3.exoplayer.LoadControl.Parameters): Boolean =
+        super.shouldStartPlayback(p) && (!p.rebuffering || p.bufferedDurationUs >= seconds * 1_000_000L)
+}
+
 /** One sitting: finds the sources, starts the best one, goes to another when it fails, and remembers where it stopped. The same rules as on the phone. */
 @OptIn(UnstableApi::class)
 class Sitting(private val c: Context, order: Order, private val ui: Ui) {
@@ -93,13 +126,17 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     var details: JSONObject? = null; private set
     var length = 0.0; private set
     var speed = 0.0; private set
+    var net = Line.FINE; private set
+    private var doubting: Job? = null           // the network is being asked, before a source is blamed
+    private var calm = 0L                       // until then nothing is changed again only because it is slow
+    private var waits = 0
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val got = AtomicLong()
     private val heap = Runtime.getRuntime().maxMemory()
+    private val patient = Patient(min(160L * 1024 * 1024, max(48L * 1024 * 1024, heap * 45 / 100)).toInt())
     val player: ExoPlayer = ExoPlayer.Builder(c, DefaultRenderersFactory(c).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON).setEnableDecoderFallback(true))
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(50_000, 180_000, 1_500, 4_000)
-            .setTargetBufferBytes(min(160L * 1024 * 1024, max(48L * 1024 * 1024, heap * 45 / 100)).toInt()).setPrioritizeTimeOverSizeThresholds(false).build())
+        .setLoadControl(patient)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build()
 
     private var ids = emptyList<String>()
@@ -169,7 +206,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     // MARK: finding
 
     private fun open(choose: Boolean, sent: Source? = null, at: Double? = null, given: JSONObject? = null) {
-        listOf(work, patience, guardian, finding).forEach { it?.cancel() }
+        listOf(work, patience, guardian, finding, doubting).forEach { it?.cancel() }
         stage = Stage.LOOKING; answers.clear(); unanswered.clear(); checked.clear(); failed.clear(); second.clear(); late = false; held = at; warmed = false; sources = emptyList()
         tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
         ui.changed()
@@ -192,7 +229,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             if (sent != null) words(sent)
             if (!choose && sent == null) patience = launch { delay(Prefs.patience * 1000L); late = true; if (stage == Stage.LOOKING) best()?.let { play(it, held) } }
             var torrents = 0; val silent = ArrayList<String>()
-            if (d == null && usable.isEmpty()) return@launch stop("אין חיבור לאינטרנט")
+            if (d == null && usable.isEmpty()) return@launch giveUp("אין תשובה מהאינטרנט", choose)
             Addons.sources(title.kind.id, ids) { a -> launch {
                 pending--; unanswered -= a.addon.address; torrents += a.torrents; if (a.failed) silent += a.addon.name
                 answers[a.addon.address] = a.sources; line()
@@ -205,8 +242,15 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         work?.invokeOnCompletion { e -> if (e == null) scope.launch {
             if (stage != Stage.LOOKING || Addons.usable.isEmpty()) return@launch
             pending = 0; unanswered.clear()
-            best()?.let { play(it, held) } ?: stop(if (answers.isNotEmpty() || sources.isEmpty()) "לא נמצאו מקורות" else "אין תשובה מהתוספים")
+            best()?.let { play(it, held) } ?: giveUp("לא נמצאו מקורות", choose)
         } }
+    }
+    /** Without a network nothing is found, and that says nothing about the film. It is looked for again by itself when the network is back. */
+    private suspend fun giveUp(why: String, choose: Boolean) {
+        if (Meter.measure(title.backdrop ?: title.poster) != null) return stop(why)
+        net = Line.GONE; ui.changed()
+        doubting?.cancel()
+        doubting = scope.launch { Meter.back(title.backdrop ?: title.poster); net = Line.FINE; open(choose, at = held) }
     }
     private fun stop(why: String) { guardian?.cancel(); player.stop(); trouble = why; stage = Stage.TROUBLE; ui.changed() }
 
@@ -272,6 +316,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun rate(s: Source): Double? { val sec = if (length > 0 && s == source) length else (minutes ?: if (series) 45 else 110) * 60.0; return s.bytes?.let { it / sec } }
     private fun fits(s: Source): Boolean {
         val r = rate(s) ?: return true
+        Meter.weak?.let { if (r * 1.25 > it) return false }
         heavy?.let { if (it.kind == s.kind && now - it.at < 1_200_000 && r > it.rate * 0.7) return false }
         return Prefs.carries(s.kind)?.let { r * 1.35 < it } ?: true
     }
@@ -279,6 +324,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun came(v: Double) {
         speed = if (speed == 0.0) v else speed * 0.7 + v * 0.3
         val k = source?.kind ?: return
+        if (net == Line.WEAK && buffered - time > 45) { net = Line.FINE; patient.seconds = 0; ui.changed() }
         if (++measured < 8 || now - told < 10_000) return
         told = now; Prefs.carried(Prefs.carries(k)?.let { it * 0.6 + speed * 0.4 } ?: speed, k)
     }
@@ -290,7 +336,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
 
     private fun play(s: Source, from: Double? = null, chosen: Boolean = false, keepWay: Boolean = false) {
         val at = from ?: if (stage == Stage.ON || stage == Stage.STARTING) time else Store.spot(title, episode)
-        if (source != s || stage == Stage.ON) tried++
+        if (source != s) { tried++; waits = 0 }
+        doubting?.cancel(); doubting = null; patient.seconds = if (net == Line.WEAK) 25 else 0
         way = null
         ownChoice = chosen || (ownChoice && source == s); soundSet = false; begunAt = at; begun = now; measured = 0; speed = 0.0; stalls.clear(); length = 0.0; held = null
         if (!keepWay) hls = (s.filename ?: s.url).substringBefore('?').endsWith(".m3u8", true) || ".m3u8" in s.url
@@ -317,7 +364,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
 
     /** A source that gives nothing for so long is left for the next one. */
-    private fun watchOver(seconds: Int) { guardian?.cancel(); guardian = scope.launch { delay(seconds * 1000L); fail() } }
+    private fun watchOver(seconds: Int) { guardian?.cancel(); guardian = scope.launch { delay(seconds * 1000L); doubt() } }
 
     private fun state(s: Int) {
         when (s) {
@@ -326,9 +373,9 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
                 // A few seconds that say "the file is still being downloaded" come in place of the film. No film is that short.
                 if (stage == Stage.STARTING && l > 0 && l < (minutes?.let { min(600.0, it * 60 * 0.35) } ?: if (series) 120.0 else 600.0)) return notice()
                 if (l > 0) length = l
-                stage = Stage.ON; waiting = false; guardian?.cancel()
+                stage = Stage.ON; waiting = false; waits = 0; guardian?.cancel()
             }
-            Player.STATE_BUFFERING -> if (stage == Stage.ON && !waiting) { waiting = true; watchOver(40); if (now - sought > 6000) ranOut() }
+            Player.STATE_BUFFERING -> if (stage == Stage.ON && !waiting) { waiting = true; watchOver(if (net == Line.WEAK) 90 else 40); if (now - sought > 6000) ranOut() }
             Player.STATE_ENDED -> ended()
             else -> {}
         }
@@ -340,7 +387,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         // A list of parts that didn't say what it is.
         if (!hls && stage == Stage.STARTING && e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED) { hls = true; return play(s, begunAt, ownChoice, true) }
         if (e.errorCode in 4001..4005 && stage == Stage.STARTING) s.facts.codec?.let { if (it != "H.264") Able.refused += it }
-        fail()
+        // Only what has to do with the way here is doubted. A file that can't be read is a bad file.
+        if (e.errorCode in 2000..2999) doubt(dead = true) else fail()
     }
 
     private fun fail() {
@@ -370,21 +418,69 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         stalls.add(now); stalls.removeAll { now - it > 120_000 }
         if (stalls.size < 2) return
         stalls.clear()
-        val r = rate(s) ?: return ui.say("הרשת איטית למקור הזה")
+        doubt(stalled = true)
+    }
+
+    /** Before a source is blamed, the network itself is asked. When it is the network, going from source to source helps nobody: once to a lighter one,
+     *  if there is, and from then on the film stays, and collects more ahead before it goes on. The same as on the phone. */
+    private fun doubt(dead: Boolean = false, stalled: Boolean = false) {
+        val s = source ?: return
+        if (doubting != null && !dead) return
+        guardian?.cancel(); doubting?.cancel()
+        val at = time
+        doubting = scope.launch {
+            val v = Meter.measure(title.backdrop ?: title.poster)
+            if (source != s) return@launch
+            val stuck = dead || waiting || stage == Stage.STARTING
+            if (v == null) {
+                if (!stuck) { doubting = null; return@launch }
+                net = Line.GONE; ui.changed()
+                Meter.back(title.backdrop ?: title.poster)
+                net = Line.FINE; doubting = null; ui.say("האינטרנט חזר")
+                return@launch play(s, at, ownChoice)
+            }
+            if (!stuck && !stalled) { doubting = null; return@launch }
+            val all = v + speed; val need = rate(s) ?: 0.0
+            if (v < Meter.PLENTY && (if (need > 0) all < need * 1.2 else v < 500_000)) { doubting = null; return@launch thin(s, all, dead, at) }
+            if (stage == Stage.STARTING && !dead && v < 700_000 && waits < 3) { doubting = null; waits++; net = Line.WEAK; ui.changed(); return@launch watchOver(30) }
+            // On a weak line a cut says little about the source: it is tried again a few times, each time a little later.
+            if (dead && v < Meter.PLENTY && waits < 3) { waits++; net = Line.WEAK; ui.changed(); delay(waits * 1000L); doubting = null; return@launch play(s, at, ownChoice) }
+            doubting = null; net = Line.FINE
+            if (stalled) slowSource(s) else fail()
+        }
+    }
+    private fun thin(s: Source, v: Double, dead: Boolean, at: Double) {
+        net = Line.WEAK; ui.changed()
+        if (now > calm) {
+            calm = now + 900_000
+            lighter(s, v * 0.75)?.let { ui.say("האינטרנט חלש, עובר לגרסה קלה ונשאר בה"); return play(it, at, ownChoice) }
+        }
+        if (++waits > 5) return fail()
+        if (dead) play(s, at, ownChoice) else { patient.seconds = 25; watchOver(90) }
+    }
+    /** The best that fits, else the lightest there is, as long as it is much lighter. A dub stays a dub, and what was chosen by hand stays with its add-on. */
+    private fun lighter(s: Source, most: Double): Source? {
+        val r = rate(s) ?: Double.MAX_VALUE
+        val all = sources.filter { o -> o.id !in failed && !o.facts.slow && !o.facts.fake && o.verdict != Naming.Verdict.WRONG && Able.knows(o.facts) && !otherSound(o) && o.id != s.id && (rate(o) ?: Double.MAX_VALUE) < r * 0.75 &&
+            (!wanted(s) || o.facts.dub) && (!ownChoice || (o.from == s.from && o.facts.dub == s.facts.dub)) }
+        val light = all.filter { rate(it)!! <= most }
+        return steps().firstNotNullOfOrNull { step -> light.filter { it.from in step.from && (!step.dub || it.facts.dub) }.maxWithOrNull(compareBy({ it.facts.lines }, { if (it.facts.imax) 1 else 0 })) }
+            ?: all.filter { rate(it)!! < r * 0.6 }.minByOrNull { rate(it)!! }
+    }
+    /** The network is fine, and still this source stops: its own server is slow. */
+    private fun slowSource(s: Source) {
+        if (now < calm) { patient.seconds = 20; return }
+        calm = now + 600_000
+        val r = rate(s) ?: run { patient.seconds = 20; return }
         heavy = Heavy(r, s.kind, now)
         val most = if (speed > 50_000) min(r * 0.7, speed * 0.85) else r * 0.6
-        // A dub stays a dub, and what was chosen by hand stays with its add-on.
-        val lighter = sources.filter { o -> o.id !in failed && !o.facts.slow && !o.facts.fake && o.verdict != Naming.Verdict.WRONG && Able.knows(o.facts) && !otherSound(o) && o.id != s.id && (rate(o) ?: Double.MAX_VALUE) < r * 0.75 &&
-            (!wanted(s) || o.facts.dub) && (!ownChoice || (o.from == s.from && o.facts.dub == s.facts.dub)) }
-        val light = lighter.filter { rate(it)!! <= most }
-        val n = steps().firstNotNullOfOrNull { step -> light.filter { it.from in step.from && (!step.dub || it.facts.dub) }.maxWithOrNull(compareBy({ it.facts.lines }, { if (it.facts.imax) 1 else 0 })) }
-            ?: lighter.minByOrNull { rate(it)!! } ?: return ui.say("הרשת איטית למקור הזה, ואין קל יותר")
-        ui.say("הרשת איטית למקור הזה, עובר לקל יותר"); play(n, time)
+        val n = lighter(s, most) ?: run { patient.seconds = 20; return ui.say("המקור הזה איטי, ואין קל יותר") }
+        ui.say("המקור הזה איטי, עובר לקל יותר"); play(n, time)
     }
 
     private fun ended() {
         if (length <= 0) return notice()
-        if (time < length * 0.8) return fail()              // the source was cut off in the middle
+        if (time < length * 0.8) return doubt(dead = true)              // the source was cut off in the middle
         Store.put(title, episode, length, length, true)
         val n = next
         if (n != null && Prefs.next) go(n) else ui.over()

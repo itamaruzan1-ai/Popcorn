@@ -148,11 +148,13 @@ object Link {
     private fun meet(q: JSONObject): JSONObject {
         val t = q.optString("token")
         if (Base64.decode(t, Base64.NO_WRAP).size != 32) return JSONObject().put("error", "token")
-        Prefs.put("linkToken", t); Prefs.put("linkPhone", q.optString("phone").ifEmpty { "iPhone" })
+        // One key for the whole home: the first one stays, and whoever comes later takes it. So the phone and the iPad both know this TV.
+        if (token == null) Prefs.put("linkToken", t)
+        Prefs.put("linkPhone", q.optString("phone").ifEmpty { "האייפון" })
         code = null
         val n = learn(q)
         main.post { met?.invoke(phone ?: "iPhone", n); LinkService.keep(app) }
-        return JSONObject().put("ok", true).put("addons", n).put("mayOpen", mayOpen)
+        return JSONObject().put("ok", true).put("token", Prefs.text("linkToken", t)).put("addons", n).put("mayOpen", mayOpen)
     }
 
     private fun learn(q: JSONObject): Int {

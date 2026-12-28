@@ -83,6 +83,7 @@ class TimeBar(c: Context) : View(c) {
 class PlayerActivity : Activity(), Sitting.Ui, Playing {
     companion object {
         private var order: Order? = null
+        private const val GONE = "אין אינטרנט. ממשיך לבד כשהוא יחזור"
         fun open(c: Context, o: Order) {
             order = o
             c.startActivity(Intent(c, PlayerActivity::class.java).apply { if (c !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
@@ -115,6 +116,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var toast: TextView
     private lateinit var soon: TextView
     private lateinit var spin: View
+    private lateinit var line2: TextView
     private lateinit var panel: LinearLayout
     private lateinit var panelTitle: TextView
     private lateinit var panelList: LinearLayout
@@ -183,6 +185,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         words = WordsView(this)
         spin = android.widget.ProgressBar(this).apply { visibility = View.GONE; indeterminateTintList = android.content.res.ColorStateList.valueOf(CORN) }
         root.addView(spin, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
+        line2 = label(16f, CREAM, R.font.rubik_medium).apply { visibility = View.GONE; background = rounded(0xCC200F33.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        root.addView(line2, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER).apply { topMargin = dp(64) })
 
         cover = FrameLayout(this).apply { setBackgroundColor(NIGHT) }
         backdrop = Backdrop(this, "w1280"); cover.addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -253,8 +257,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         play.text = if (s.paused) "המשך" else "השהיה"; play.icon(if (s.paused) R.drawable.ic_play else R.drawable.ic_pause)
         facts.text = s.source?.let { x -> listOfNotNull(x.addon, x.facts.quality, x.facts.hdr, if (x.facts.imax) "IMAX" else null, x.facts.sound, if (x.facts.dub) "מדובב" else null, x.bytes?.let(::weight)).joinToString("  ·  ", transform = ::sided) } ?: ""
         when (s.stage) {
-            Stage.LOOKING -> { uncover(false); ways.visibility = View.GONE; waiting.say(if (s.tried > 0) "מחפש מקור אחר…" else "מחפש מקורות…") }
-            Stage.STARTING -> { uncover(false); ways.visibility = View.GONE; waiting.say(s.way ?: if (s.tried > 1) "מנסה מקור אחר…" else "מתחילים…") }
+            Stage.LOOKING -> { uncover(false); ways.visibility = View.GONE; waiting.say(if (s.net == Line.GONE) GONE else if (s.tried > 0) "מחפש מקור אחר…" else "מחפש מקורות…") }
+            Stage.STARTING -> { uncover(false); ways.visibility = View.GONE; waiting.say(if (s.net == Line.GONE) GONE else if (s.net == Line.WEAK) "האינטרנט חלש, זה ייקח עוד רגע…" else s.way ?: if (s.tried > 1) "מנסה מקור אחר…" else "מתחילים…") }
             Stage.CHOOSING -> { uncover(false); waiting.say("בחירת מקור"); if (panel.visibility != View.VISIBLE) sources() }
             Stage.TROUBLE -> { uncover(false); waiting.nothing(s.trouble); ways.visibility = View.VISIBLE; ways.getChildAt(1).visibility = if (s.sources.isEmpty()) View.GONE else View.VISIBLE; if (panel.visibility != View.VISIBLE) ways.getChildAt(0).requestFocus() }
             Stage.ON -> { uncover(true); beat() }
@@ -271,6 +275,9 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private fun paint() {
         val s = sitting ?: return
         spin.visibility = if (s.stage == Stage.ON && s.waiting && !s.paused) View.VISIBLE else View.GONE
+        // What is wrong, instead of a circle that turns with no reason.
+        line2.visibility = if (spin.visibility == View.VISIBLE && s.net != Line.FINE) View.VISIBLE else View.GONE
+        line2.text = if (s.net == Line.GONE) GONE else "האינטרנט חלש, אוסף קצת קדימה"
         if (s.stage != Stage.ON) return
         val t = goal ?: s.time
         bar.length = s.length; bar.time = s.time; bar.ready = s.buffered; bar.goal = goal
