@@ -217,7 +217,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             given?.let { w -> w.text("url")?.let { u -> chosenWords = true; own(OuterWords(u, Tongue.code(w.optString("lang")), w.text("name"), w.optString("addon")), true); delay = w.optDouble("delay", 0.0); byHand = delay != 0.0 } }
         }
         work = scope.launch {
-            if (Addons.usable.isEmpty()) { if (sent == null) stop("עוד אין תוספים. מחברים אותם פעם אחת מהאייפון: בפופקורן ← הגדרות ← הטלוויזיה."); return@launch }
+            if (Addons.usable.isEmpty()) { if (sent == null) stop("עוד אין תוספים. מחברים אותם פעם אחת מהאייפון: בפופקורן ← הגדרות ← המכשירים שלי."); return@launch }
             if (series && episode == null) episode = Store.last(title)?.let { Episode(it.season, it.episode, null, null, 0, null) } ?: Episode(1, 1, null, null, 0, null)
             val d = known(Nuvio.details(title)); details = d
             about(d); ui.changed()

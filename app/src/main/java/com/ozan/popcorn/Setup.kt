@@ -49,7 +49,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
         if (meeting) {
             val code = Link.code ?: Link.openMeeting()
             text("חיבור לאייפון", 32f, CREAM, R.font.rubik_black)
-            text("באייפון, באותה רשת Wi-Fi: פופקורן ← הגדרות ← הטלוויזיה, ומקלידים את הקוד:", 17f, DIM, top = 8)
+            text("באייפון, באותה רשת Wi-Fi: פופקורן ← הגדרות ← המכשירים שלי, ומקלידים את הקוד:", 17f, DIM, top = 8)
             body.addView(a.label(64f, CORN, R.font.rubik_black).apply { text = ltr(code.take(3) + " " + code.drop(3)); letterSpacing = 0.08f }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = a.dp(10) })
             text("התוספים וההגדרות עוברים לכאן לבד, ומאז אפשר להעביר סרט מהאייפון לטלוויזיה באמצע.", 15f, DIM, top = 8)
             if (then != null) keys(a.pill("בינתיים ב-Nuvio", R.drawable.ic_out) { Nuvio.open(a, then, episode) }) else keys(a.pill("חזרה") { a.onBackPressed() })
@@ -68,6 +68,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             text("הנגן", 18f, CREAM, R.font.rubik_bold, 18)
             keys(choice("פרק הבא לבד", "autoNext", true), choice("תמיד בשמע המקורי", "originalSound", true), choice("סנכרון כתוביות", "autoSync", true))
             keys(choice("התאמת קצב התמונה לסרט", "matchRate", false), choice("תעדוף מקורות חכם", "smartSources", true))
+            text("פופקורן · גרסה ${ltr(BuildConfig.VERSION_NAME)}", 13f, DIM, top = 16)
         }
         val all = ArrayList<View>(); fun walk(v: View) { if (v.isFocusable) all += v else if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i)) }
         walk(body); (all.firstOrNull { focus != null && (it as? TextView)?.text?.startsWith(focus) == true } ?: all.firstOrNull())?.requestFocus()
