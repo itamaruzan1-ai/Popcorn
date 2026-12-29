@@ -368,7 +368,7 @@ class CategoryScreen(a: MainActivity, private val filter: Filter, private val ki
 
 class SearchScreen(a: MainActivity) : Screen(a), Actions {
     private val items = ItemsAdapter(this)
-    private val grid = posterGrid(a, items)
+    private val grid = posterGrid(a, items).apply { horizontalSpacing = a.dp(4); verticalSpacing = a.dp(12); setPadding(a.dp(39), a.dp(2), a.dp(39), a.dp(40)) }
     private val note = a.label(16f, DIM, R.font.rubik_medium)
     private val waiting = Waiting(a)
     private var job: Job? = null

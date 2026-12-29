@@ -214,7 +214,9 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             card.addView(label, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
             card.addView(eye, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.TOP or Gravity.END).apply { setMargins(c.dp(6), c.dp(6), c.dp(6), 0) })
             if (named) (itemView as LinearLayout).apply {
-                orientation = LinearLayout.VERTICAL; clipChildren = false; layoutParams = ViewGroup.LayoutParams(dp(116), WRAP)
+                orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
+                // Room for the poster to grow in: the list cuts whatever leaves its own place.
+                setPadding(dp(9), dp(10), dp(9), 0); layoutParams = ViewGroup.LayoutParams(dp(134), WRAP)
                 addView(card, LinearLayout.LayoutParams(dp(116), dp(174))); addView(under, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }); addView(year, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(1) })
             }
             else if (!ranked) card.layoutParams = ViewGroup.LayoutParams(c.dp(116), c.dp(174))

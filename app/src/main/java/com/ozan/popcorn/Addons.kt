@@ -231,6 +231,16 @@ object Addons {
         return (s.words + found).distinctBy { it.url }
     }
 
+    /** A piece of the film itself. 206: only what was asked for; anything else would be the whole film. */
+    suspend fun piece(s: Source, from: Long, length: Int): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            client.newCall(Request.Builder().url(s.url).apply { s.headers.forEach { (k, v) -> header(k, v) } }.header("Range", "bytes=$from-${from + length - 1}").build()).execute().use { x ->
+                if (x.code != 206) null else { val out = java.io.ByteArrayOutputStream(length); val b = ByteArray(64 * 1024); val i = x.body!!.byteStream()
+                    while (out.size() < length) { val n = i.read(b, 0, minOf(b.size, length - out.size())); if (n < 0) break; out.write(b, 0, n) }; out.toByteArray() }
+            }
+        }.getOrNull()
+    }
+
     /** A file as it is, for the words. The second string says why there is none. */
     suspend fun bytes(url: String): Pair<ByteArray?, String> = withContext(Dispatchers.IO) {
         var trouble = "אין תשובה מהשרת"

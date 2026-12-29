@@ -642,7 +642,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
 
     private fun own(w: OuterWords?, load: Boolean) {
-        picked = w; cues = emptyList(); lines.clear(); said = ""; ui.words(""); ui.pictures(null)
+        picked = w; cues = emptyList(); fitter?.cancel(); whole = false; lines.clear(); said = ""; ui.words(""); ui.pictures(null)
         if (w != null) inner = null
         if (w == null && inner == null) override(null, C.TRACK_TYPE_TEXT)
         listen()
@@ -650,12 +650,34 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         scope.launch {
             val l = read(w)
             if (picked != w) return@launch
-            if (l != null) { cues = l; return@launch ui.changed() }
+            if (l != null) { cues = l; fitWhole(w, l); return@launch ui.changed() }
             picked = null
             // Another one in the same language, also when this one was chosen by hand: nobody chose a message about an error.
             if (ranked(w.language).isEmpty()) { ui.say("לא נמצאו כתוביות תקינות"); return@launch ui.changed() }
             if (chosenWords) ui.say("הכתוביות האלה פגומות, מחליף לאחרות")
             find(w.language) { ui.say("לא נמצאו כתוביות תקינות") }
+        }
+    }
+    private var timeline: Pair<String, List<Timeline.Reference>>? = null
+    private var fitter: Job? = null
+    private var whole = false           // the whole file is in place already
+    /** The times of the whole file at once, by the index of the video, before a single line was heard. */
+    private fun fitWhole(w: OuterWords, file: List<Cue>) {
+        fitter?.cancel(); whole = false
+        val s = source ?: return
+        if (!Prefs.sync || byHand) return
+        fitter = scope.launch {
+            // The film itself comes first on a weak box and a weak network.
+            while (stage != Stage.ON || waiting) delay(500)
+            delay(1500)
+            if (timeline?.first != s.id) timeline = s.id to runCatching { Timeline.read { from, n -> Addons.piece(s, from, n) } }.getOrDefault(emptyList())
+            val lines = timeline!!.second; if (lines.isEmpty() || source != s || picked != w) return@launch
+            val f = withContext(Dispatchers.Default) { Whole.fit(file, lines) }
+            if (source != s || picked != w || byHand) return@launch
+            if (f == null) { if (!chosenWords && compared < 3) { compared++; better(w) { Whole.fit(it, lines) != null } }; return@launch }
+            cues = f.cues; delay = 0.0; synced = true; whole = true; said = ""
+            if (abs(f.shift) > 0.25) ui.say("הכתוביות סונכרנו")
+            ui.changed()
         }
     }
     private val fullLength get() = if (length > 0) length else (minutes ?: 0) * 60.0
@@ -716,7 +738,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
     private fun heard(g: CueGroup) {
         if (picked != null) {
-            if (g.cues.isEmpty() || !Prefs.sync || byHand || cues.isEmpty()) return
+            if (g.cues.isEmpty() || !Prefs.sync || byHand || cues.isEmpty() || whole) return
             val t = g.presentationTimeUs / 1e6
             if (lines.any { abs(it - t) < 0.05 }) return
             lines.add(t); if (lines.size > 16) lines.removeAt(0)
