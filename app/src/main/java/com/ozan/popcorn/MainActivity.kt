@@ -30,8 +30,11 @@ abstract class Screen(val a: MainActivity) {
     open fun hidden() {}
 
     /** What a poster does everywhere: a press opens its page, a long one plays. */
-    fun title(t: Title) = a.push(TitleScreen(a, t))
+    fun title(t: Title) { Door.came(t, door); a.push(TitleScreen(a, t)) }
+    /** true: the page of the dubbed ones. false: another category. */
+    open val door: Boolean? = null
     fun quickPlay(t: Title) {
+        Door.came(t, door)
         if (t.kind == Kind.SERIES) return title(t)
         Start.play(a, t, null)
     }

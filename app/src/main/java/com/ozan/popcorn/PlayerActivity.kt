@@ -508,7 +508,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private fun more() {
         val s = sitting ?: return
         panel("עוד") {
-            entry("מקור מועדף: ${Prefs.rule(s.title).title}", if (s.series) "לכל הסדרה, מהפעם הבאה" else "מהפעם הבאה") { val r = SourceRule.entries; Prefs.put("rule.${s.title.key}", r[(Prefs.rule(s.title).ordinal + 1) % r.size].name); refill() }
+            entry("מקור מועדף: ${Prefs.rule(s.title).title}", if (s.series) "לכל הסדרה, מהפעם הבאה" else "מהפעם הבאה") { val r = SourceRule.entries; Door.forget(s.title); Prefs.put("rule.${s.title.key}", r[(Prefs.rule(s.title).ordinal + 1) % r.size].name); refill() }
             entry("מילוי המסך: ${if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) "כן" else "לא"}", "מעלים פסים שחורים וחותך מעט מהצדדים") { screen.resizeMode = if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM; refill() }
             entry("לעבור לבד לפרק הבא: ${if (Prefs.next) "כן" else "לא"}") { Prefs.put("autoNext", !Prefs.next); refill() }
             entry("קפיצה: ${Prefs.jump} שניות") { Prefs.put("jump", when (Prefs.jump) { 10 -> 15; 15 -> 30; 30 -> 5; else -> 10 }); refill() }

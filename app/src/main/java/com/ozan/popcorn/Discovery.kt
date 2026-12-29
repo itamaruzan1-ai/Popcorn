@@ -321,6 +321,23 @@ object Discovery {
         if (small) null else t
     }.filterNotNull()
 
+    /** The dubbed ones: the best known, the new ones, then year by year, and further back by decades. The same as on the phone. */
+    suspend fun dubbed(k: Kind): List<Rail> = Kept.of("dubbed-${k.id}", 12.0) {
+        val now = day(0).take(4).toInt(); val field = if (k.movies) "primary_release_date" else "first_air_date"; val edge = now - 4
+        val spans = (0..3).map { Triple("${now - it}", now - it, now - it) } + listOfNotNull(if (edge >= 2020) Triple(if (edge == 2020) "2020" else "2020 עד $edge", 2020, edge) else null) +
+            listOf(Triple("שנות ה-2010", 2010, minOf(2019, edge)), Triple("שנות ה-2000", 2000, 2009), Triple("שנות ה-90", 1990, 1999), Triple("הקלאסיקות של פעם", 1900, 1989))
+        val studios = if (k.movies) "with_genres=16&with_companies=3|6125|521|6704|2251|9383" else "with_genres=16&with_networks=54|13|44|56"
+        val no = Store.entries().filter { it.vote == Vote.disliked }.map { it.title.key }.toSet(); val today = day(0); val recent = day(-400)
+        val lists = spans.pmap { (_, from, to) ->
+            val votes = if (from >= now - 1) 5 else if (k.movies) 150 else 25          // few have voted for the newest so far
+            grown(Tmdb.discover(k, "$studios&$field.gte=$from-01-01&$field.lte=$to-12-31&vote_count.gte=$votes&sort_by=vote_count.desc"))
+                .filter { t -> t.key !in no && t.date?.let { it.isNotEmpty() && it <= today } == true }
+        }
+        val all = lists.flatten().distinctBy { it.key }
+        (listOf(Rail("dubtop", "הכי פופולריים", all.sortedByDescending { it.votes }.take(20)), Rail("dubnew", "חדשים", all.filter { it.date!! >= recent }.sortedByDescending { it.date }.take(20))) +
+            spans.zip(lists) { s, l -> Rail("dub${s.second}", s.first, l) }).filter { it.items.size >= 4 }
+    }
+
     suspend fun category(f: Filter, k: Kind, page: Int): List<Title> {
         val no = Store.entries().filter { it.vote == Vote.disliked }.map { it.title.key }.toSet()
         val list = if (f == Filter.israeli && page == 1) Israel.titles(k) else Tmdb.discover(k, f.query(k), page).let { if (f == Filter.dubbed) grown(it) else it }

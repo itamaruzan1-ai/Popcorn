@@ -51,6 +51,18 @@ data class Facts(val lines: Int, val hdr: String?, val codec: String?, val sound
     }
 }
 
+/** Through which door a title was reached. Whoever comes from the page of the dubbed ones wants it dubbed, and whoever finds the same film among the cartoons
+ *  wants the film itself. What was chosen by hand for a title is stronger than both. */
+object Door {
+    private fun mark(t: Title) = "door.${t.key}"
+    fun forget(t: Title) = Prefs.put(mark(t), false)
+    fun came(t: Title, dubbed: Boolean?) {
+        if (dubbed == null) return
+        if (dubbed) { if (Prefs.rule(t) == SourceRule.auto) { Prefs.put("rule.${t.key}", SourceRule.dub.name); Prefs.put(mark(t), true) } }
+        else if (Prefs.flag(mark(t), false)) { Prefs.put("rule.${t.key}", SourceRule.auto.name); forget(t) }
+    }
+}
+
 /** Sources that are tried together, before those of the next step. */
 data class Step(val from: Set<String>, val dub: Boolean = false) {
     companion object {

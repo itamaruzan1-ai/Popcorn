@@ -200,6 +200,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
             item is Item.Wide -> title(item.title)
             item.id.startsWith("hub:") -> a.openHub(Catalog.hub(item.id.drop(4)), kind)
             item.id == "filter:israeli" -> a.push(ShelvesScreen(a, "ישראלי", kind))
+            item.id == "filter:dubbed" -> a.push(ShelvesScreen(a, "מדובבים", kind, "אוסף את המדובבים…", { Discovery.dubbed(it) }, true))
             item.id.startsWith("filter:") -> a.push(CategoryScreen(a, Filter.valueOf(item.id.drop(7)), kind))
         }
     }
@@ -276,7 +277,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
 }
 
 /** The Israeli page. */
-class ShelvesScreen(a: MainActivity, private val name: String, private val kind: Kind) : Screen(a), Actions {
+class ShelvesScreen(a: MainActivity, private val name: String, private val kind: Kind, private val saying: String = "אוסף את מה שישראל רואה…", private val get: suspend (Kind) -> List<Rail> = { Israel.rails(it) }, override val door: Boolean? = false) : Screen(a), Actions {
     private var rails: List<Rail> = emptyList()
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
@@ -288,9 +289,9 @@ class ShelvesScreen(a: MainActivity, private val name: String, private val kind:
     }
     override fun shown(first: Boolean) {
         if (!first) return adapter.submit(rails.map { it.row() })
-        waiting.say("אוסף את מה שישראל רואה…")
+        waiting.say(saying)
         scope.launch {
-            rails = withContext(Dispatchers.IO) { Israel.rails(kind) }
+            rails = withContext(Dispatchers.IO) { get(kind) }
             if (rails.all { it.items.isEmpty() }) return@launch waiting.nothing("אין חיבור כרגע")
             waiting.gone(); adapter.submit(rails.map { it.row() }); grid.requestFocus()
         }
@@ -337,6 +338,7 @@ private fun posterGrid(a: MainActivity, items: ItemsAdapter, end: () -> Unit = {
 
 /** One category, page after page. */
 class CategoryScreen(a: MainActivity, private val filter: Filter, private val kind: Kind) : Screen(a), Actions {
+    override val door = false
     private val items = ItemsAdapter(this)
     private val grid = posterGrid(a, items) { more() }
     private val waiting = Waiting(a)
