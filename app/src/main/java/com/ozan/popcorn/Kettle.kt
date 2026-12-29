@@ -225,7 +225,7 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
     private fun place(w: Float, h: Float) {
         val pw = h * (if (film) 0.57f else 0.62f); val ph = pw * 443 / 1100
         if (film) {
-            val high = h * 0.5f; val wide = high / 1.5f; val top = h * 0.085f
+            val high = h * 0.63f; val wide = high / 1.5f; val top = h * 0.05f
             card.set(w / 2 - wide - 26, top, w / 2 - 26, top + high); pot.set(w / 2 + 26, card.bottom - ph, w / 2 + 26 + pw, card.bottom)
         } else { val b = h * 0.6f; pot.set((w - pw) / 2 + pw * 0.06f, b - ph, (w + pw) / 2 + pw * 0.06f, b) }
     }

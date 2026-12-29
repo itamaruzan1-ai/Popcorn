@@ -55,6 +55,15 @@ object Store {
     }
     /** Where to go on from. Not from the first moments, and not from the closing titles. */
     @Synchronized fun spot(t: Title, e: Episode?): Double = watched[t.key]?.parts?.get(part(e))?.takeIf { it.at > 20 && it.share < ENOUGH }?.let { maxOf(0.0, it.at - 4) } ?: 0.0
+    /** Where every title was last left. Season 0: a film. */
+    class Place(val title: Title, val season: Int, val episode: Int, val spot: Spot)
+    @Synchronized fun places(): List<Place> = watched.values.mapNotNull { w ->
+        val (k, s) = w.parts.maxByOrNull { it.value.date } ?: return@mapNotNull null
+        // Marked by hand as seen since then: nothing to go on with. An episode that was finished leads to the next one.
+        if (k == "m" && (seen[w.title.key]?.parts?.get(k) ?: 0) > s.date) return@mapNotNull null
+        val p = k.split(":").mapNotNull { it.toIntOrNull() }
+        Place(w.title, p.getOrElse(0) { 0 }, p.getOrElse(1) { 0 }, s)
+    }.sortedByDescending { it.spot.date }
     @Synchronized fun reached(t: Title, season: Int, episode: Int): Spot? = watched[t.key]?.parts?.get(if (episode > 0) "$season:$episode" else "m")
     /** `keep`: also on the disk; not every few seconds. */
     @Synchronized fun put(t: Title, e: Episode?, at: Double, length: Double, keep: Boolean) {
@@ -79,7 +88,7 @@ object Store {
             val p = k.split(":").mapNotNull { it.toIntOrNull() }
             if ((recent[t.key]?.date ?: 0) < s.date) recent[t.key] = Recent(t, s.date, p.getOrElse(0) { 0 }, p.getOrElse(1) { 0 })
         }
-        if (any) save()
+        if (any) { save(); HomeRow.soon(3000) }
     }
 
     private fun part(e: Episode?) = if (e == null) "m" else "${e.season}:${e.number}"
@@ -88,7 +97,7 @@ object Store {
         val s = seen.getOrPut(t.key) { Seen(t.copy(place = null, reason = null), HashMap()) }
         val now = System.currentTimeMillis()
         list.forEach { s.parts[part(it)] = if (on) now else -now }
-        save()
+        save(); HomeRow.soon()
     }
     /** Season and number of the furthest episode you saw. */
     @Synchronized fun furthest(t: Title): Pair<Int, Int>? = seen[t.key]?.parts?.filter { it.value > 0 }?.keys

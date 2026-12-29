@@ -1,0 +1,187 @@
+package com.ozan.popcorn
+
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.Calendar
+
+/**
+ * The trailer with Hebrew words. The film database hardly knows any, but the distributors in Israel, and people who translate, put them on YouTube.
+ * So the same search is made there that a person would make, and only what surely belongs to this film is taken.
+ */
+object Trailers {
+    class Clip(val key: String, val hebrew: Boolean)
+    private class Found(val key: String, val title: String, val channel: String, val seconds: Int, val year: Int, val order: Int)
+    private val kept = HashMap<String, List<Clip>>()
+
+    /** The best first. The next one is for a clip that may be shown only on YouTube itself. */
+    suspend fun of(t: Title, d: JSONObject?): List<Clip> {
+        kept[t.key]?.let { return it }
+        val known = known(d)
+        val searched = if (t.israeli) emptyList() else search(t, d)
+        val out = (known.filter { it.hebrew } + searched + known.filter { !it.hebrew }).distinctBy { it.key }
+        if (out.isNotEmpty()) kept[t.key] = out
+        return out
+    }
+
+    fun known(d: JSONObject?): List<Clip> {
+        fun score(v: JSONObject) = (if (v.optString("iso_639_1") == "he") 100 else 0) + (when (v.optString("type")) { "Trailer" -> 40; "Teaser" -> 20; else -> 0 }) + if (v.optBoolean("official")) 5 else 0
+        return d?.optJSONObject("videos")?.optJSONArray("results")?.objects()?.filter { it.optString("site") == "YouTube" && score(it) >= 20 }
+            ?.sortedByDescending(::score)?.mapNotNull { v -> v.text("key")?.let { Clip(it, v.optString("iso_639_1") == "he") } } ?: emptyList()
+    }
+
+    private suspend fun search(t: Title, d: JSONObject?): List<Clip> {
+        val original = d?.text(if (t.kind.movies) "original_title" else "original_name") ?: ""
+        val english = if (original.any { it in 'a'..'z' || it in 'A'..'Z' }) original else ""
+        val found = LinkedHashMap<String, Found>()
+        val asks = listOfNotNull("${t.name} טריילר מתורגם ${t.year ?: ""}", english.ifEmpty { null }?.let { "$it ${t.year ?: ""} טריילר מתורגם לעברית" })
+        for (q in asks) {
+            val page = Net.text("https://www.youtube.com/results?hl=en&search_query=" + URLEncoder.encode(q.trim(), "UTF-8"),
+                mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", "Accept-Language" to "en", "Cookie" to "SOCS=CAI")) ?: continue
+            read(page).forEach { f -> found.putIfAbsent(f.key, f) }
+        }
+        return found.values.mapNotNull { f -> score(f, t, english)?.let { it to f } }.sortedByDescending { it.first }.take(4).map { Clip(it.second.key, true) }
+    }
+
+    private val hebrew = Regex("[א-ת]")
+    private val translated = Regex("מתורגם|תרגום|מתורגמת|כתוביות|מדובב|דיבוב|עברית|hebrew|heb ?sub", RegexOption.IGNORE_CASE)
+    private val trailer = Regex("טריילר|טיזר|קדימון|trailer|teaser", RegexOption.IGNORE_CASE)
+    private val other = Regex("ביקורת|סקירה|תגוב|ריאקשן|reaction|review|פרודי|parody|מאחורי הקלעים|סצנה|ראיון|משחק|gameplay|הסבר|fan ?made|concept|פסקול|soundtrack|ניתוח|דירוג", RegexOption.IGNORE_CASE)
+    private val houses = Regex("פורום פילם|forum ?film|united king|יונייטד קינג|קולנוע לב|lev cinema|טוליפ|tulip|סרטי נחשון|nachshon|גלובוס|globus|warner bros.*(israel|ישראל)|disney.*(israel|ישראל)|דיסני|universal.*(israel|ישראל)|sony.*(israel|ישראל)|netflix.*(israel|ישראל)|yes|cellcom|hot|סרט.*מתורגמ|טריילרים", RegexOption.IGNORE_CASE)
+
+    private fun words(s: String) = s.lowercase().replace(Regex("[\"'׳״`’]"), "").split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    private fun has(all: List<String>, name: String): Boolean { val w = words(name); return w.isNotEmpty() && all.windowed(w.size).any { it == w } }
+
+    private fun score(f: Found, t: Title, english: String): Double? {
+        val all = words(f.title)
+        val byHebrew = has(all, t.name); val byEnglish = english.isNotEmpty() && has(all, english)
+        if (!byHebrew && !byEnglish || !trailer.containsMatchIn(f.title) || other.containsMatchIn(f.title.replace(t.name, "").replace(english.ifEmpty { "\u0000" }, "", true))) return null
+        // Hebrew words in the name of the clip, or it is one more English one.
+        if (!hebrew.containsMatchIn(f.title)) return null
+        if (f.seconds !in 15..330) return null
+        val year = t.year
+        if (year != null) {
+            val said = Regex("(?<!\\d)(19|20)\\d\\d(?!\\d)").findAll(f.title).map { it.value.toInt() }.filter { y -> !t.name.contains("$y") && !english.contains("$y") }.toList()
+            if (said.isNotEmpty() && said.none { it in year - 1..year + 1 }) return null
+            // Another film of the same name, from before this one was thought of.
+            if (f.year < year - 2) return null
+        }
+        // "2", "3": the next part of the story is another film.
+        val mine = words(t.name) + words(english); if (all.any { it.toIntOrNull() in 2..12 && it !in mine } && Regex("(?:${Regex.escape(t.name)}|${Regex.escape(english.ifEmpty { "\u0000" })})\\s*[:\\-]?\\s*([2-9]|1[0-2])(?!\\d)", RegexOption.IGNORE_CASE).containsMatchIn(f.title)) return null
+        var s = 0.0
+        if (translated.containsMatchIn(f.title)) s += 4
+        if (byHebrew) s += 2; if (byEnglish) s += 1
+        if (houses.containsMatchIn(f.channel)) s += 3 else if (hebrew.containsMatchIn(f.channel)) s += 1
+        if (Regex("טיזר|teaser", RegexOption.IGNORE_CASE).containsMatchIn(f.title)) s -= 1.5
+        if (f.seconds >= 60) s += 1
+        return s - f.order * 0.12
+    }
+
+    /** What the page of results holds. */
+    private fun read(page: String): List<Found> {
+        val from = page.indexOf("ytInitialData = ").takeIf { it >= 0 } ?: return emptyList(); val to = page.indexOf(";</script>", from); if (to < 0) return emptyList()
+        val j = runCatching { JSONObject(page.substring(from + 16, to)) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<Found>(); val now = Calendar.getInstance().get(Calendar.YEAR)
+        fun said(o: JSONObject?) = o?.text("simpleText") ?: o?.optJSONArray("runs")?.objects()?.joinToString("") { it.optString("text") } ?: ""
+        fun walk(x: Any?) {
+            when (x) {
+                is JSONArray -> for (i in 0 until x.length()) walk(x.opt(i))
+                is JSONObject -> {
+                    val v = x.optJSONObject("videoRenderer")
+                    if (v != null) {
+                        val long = said(v.optJSONObject("lengthText")).split(":").mapNotNull { it.toIntOrNull() }.fold(0) { a, b -> a * 60 + b }
+                        val ago = Regex("(\\d+) year").find(said(v.optJSONObject("publishedTimeText")))?.groupValues?.get(1)?.toInt() ?: 0
+                        v.text("videoId")?.let { out += Found(it, said(v.optJSONObject("title")), said(v.optJSONObject("ownerText")), long, now - ago, out.size) }
+                    } else x.keys().forEach { walk(x.opt(it)) }
+                }
+            }
+        }
+        walk(j)
+        return out.take(25)
+    }
+}
+
+/** The trailer, here and not in another app. YouTube's own player, on the whole screen. */
+@SuppressLint("SetJavaScriptEnabled")
+class TrailerScreen(a: MainActivity, private val t: Title, private val clips: List<Trailers.Clip>) : Screen(a) {
+    private var at = 0; private var web: WebView? = null; private var playing = false; private var gone = false
+    private val word = a.label(18f, CREAM, R.font.rubik_medium).apply { text = "טוען טריילר…" }
+    private val time = a.label(16f, CREAM, R.font.rubik_bold)
+    private val line = View(a).apply { background = rounded(CREAM, a.dp(2).toFloat()); pivotX = 0f; scaleX = 0f }
+    private val foot = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; alpha = 0f; setPadding(dp(48), dp(40), dp(48), dp(30)); background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xCC000000.toInt(), 0))
+        addView(a.label(20f, CREAM, R.font.rubik_bold).apply { text = sided(t.name) + " · טריילר"; textAlignment = View.TEXT_ALIGNMENT_VIEW_END; layoutDirection = View.LAYOUT_DIRECTION_RTL; textAlignment = View.TEXT_ALIGNMENT_VIEW_START }, LinearLayout.LayoutParams(MATCH, WRAP))
+        addView(FrameLayout(a).apply { background = rounded(Color.parseColor("#4DFFFFFF"), dp(2).toFloat()); addView(line, FrameLayout.LayoutParams(MATCH, MATCH)) }, LinearLayout.LayoutParams(MATCH, dp(4)).apply { topMargin = dp(12) })
+        addView(time, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
+    }
+    private val glass = View(a).apply { isFocusable = true; isClickable = true; defaultFocusHighlightEnabled = false; setOnClickListener { js("toggle()") } }
+    private val away = Runnable { if (playing) foot.animate().alpha(0f).setDuration(300).start() }
+    private val late = Runnable { if (!playing) next() }
+    override val view = FrameLayout(a).apply {
+        setBackgroundColor(Color.BLACK)
+        addView(word, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER)); addView(foot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)); addView(glass, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    private inner class Ears {
+        @JavascriptInterface fun state(s: Int) { view.post { heard(s) } }
+        @JavascriptInterface fun time(now: Double, all: Double) { view.post { if (all > 0) { line.scaleX = (now / all).coerceIn(0.0, 1.0).toFloat(); time.text = "${clock(now)} / ${clock(all)}" } } }
+        @JavascriptInterface fun bad() { view.post { next() } }
+    }
+
+    override fun shown(first: Boolean) {
+        if (!first) return
+        glass.requestFocus()
+        // Some boxes come without a browser inside.
+        val w = runCatching { WebView(a) }.getOrNull() ?: return outside()
+        web = w
+        w.settings.javaScriptEnabled = true; w.settings.mediaPlaybackRequiresUserGesture = false; w.settings.domStorageEnabled = true
+        w.setBackgroundColor(Color.BLACK); w.webChromeClient = WebChromeClient(); w.isFocusable = false; w.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        w.addJavascriptInterface(Ears(), "app"); w.visibility = View.INVISIBLE
+        view.addView(w, 0, FrameLayout.LayoutParams(MATCH, MATCH))
+        load()
+    }
+    private fun load() {
+        playing = false; word.visibility = View.VISIBLE; view.removeCallbacks(late); view.postDelayed(late, 14_000)
+        val clip = clips[at]; val more = if (clip.hebrew) "" else ",cc_lang_pref:'he',cc_load_policy:1"
+        // YouTube refuses to play in apps that don't say who they are, so the page has the app's name for an address.
+        web?.loadDataWithBaseURL("https://com.ozan.popcorn", """<!doctype html><meta name="referrer" content="origin"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{width:100vw;height:100vh;border:0}</style><div id="p"></div>
+<script>var p,last=0;function onYouTubeIframeAPIReady(){p=new YT.Player('p',{width:'100%',height:'100%',videoId:'${clip.key}',playerVars:{autoplay:1,controls:0,rel:0,fs:0,disablekb:1,iv_load_policy:3,playsinline:1,hl:'he',origin:'https://com.ozan.popcorn'$more},events:{onReady:function(e){e.target.playVideo()},onStateChange:function(e){app.state(e.data)},onError:function(){app.bad()}}})}
+function toggle(){p.getPlayerState()==1?p.pauseVideo():p.playVideo()}function jump(s){p.seekTo(Math.max(0,p.getCurrentTime()+s),true)}
+setInterval(function(){if(p&&p.getCurrentTime)app.time(p.getCurrentTime(),p.getDuration())},400)</script><script src="https://www.youtube.com/iframe_api"></script>""", "text/html", "utf-8", null)
+    }
+    private fun heard(s: Int) {
+        if (gone) return
+        when (s) {
+            1 -> { val was = playing; playing = true; view.removeCallbacks(late); word.visibility = View.GONE; web?.visibility = View.VISIBLE; if (was) hide(1500) else show() }
+            2 -> { playing = false; view.removeCallbacks(away); foot.animate().alpha(1f).setDuration(150).start() }
+            0 -> a.onBackPressed()
+        }
+    }
+    private fun show() { foot.animate().alpha(1f).setDuration(150).start(); hide(3000) }
+    private fun hide(after: Long) { view.removeCallbacks(away); view.postDelayed(away, after) }
+    private fun js(s: String) { web?.evaluateJavascript(s, null) }
+    /** May not be shown here, or doesn't answer: the next one, and at the end YouTube's own app. */
+    private fun next() { if (gone) return; if (at + 1 < clips.size) { at++; load() } else outside() }
+    private fun outside() {
+        if (gone) return
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${clips[0].key}"))
+        runCatching { a.startActivity(Intent(i).setPackage("com.google.android.youtube.tv")) }.recoverCatching { a.startActivity(i) }.onFailure { Toast.makeText(a, "הטריילר לא נפתח", Toast.LENGTH_SHORT).show() }
+        a.onBackPressed()
+    }
+    override fun arrow(key: Int): Boolean { js("jump(${if (key == KeyEvent.KEYCODE_DPAD_RIGHT) 10 else -10})"); show(); return true }
+    override fun hidden() { if (gone) return; gone = true; view.removeCallbacks(late); view.removeCallbacks(away); web?.let { it.stopLoading(); it.loadUrl("about:blank"); view.removeView(it); it.destroy() }; web = null }
+}

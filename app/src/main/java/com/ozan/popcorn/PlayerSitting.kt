@@ -101,6 +101,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     interface Ui {
         fun changed()                       // something in the list of facts below
         fun say(text: String)               // a passing word
+        fun note(head: String, text: String) // a card at the side, that stays long enough to be read
         fun words(text: String)
         fun pictures(cues: CueGroup?)       // words that are pictures, from inside the video
         fun over()                          // the film ended, or there is nothing to go on to
@@ -211,7 +212,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
 
     private fun open(choose: Boolean, sent: Source? = null, at: Double? = null, given: JSONObject? = null) {
         listOf(work, patience, guardian, finding, doubting).forEach { it?.cancel() }
-        stage = Stage.LOOKING; answers.clear(); unanswered.clear(); checked.clear(); failed.clear(); second.clear(); late = false; held = at; warmed = false; sources = emptyList()
+        stage = Stage.LOOKING; answers.clear(); unanswered.clear(); checked.clear(); failed.clear(); second.clear(); slowOnes.clear(); proven = null; late = false; held = at; warmed = false; sources = emptyList()
         tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
         ui.changed()
         // From the phone: it plays there already, so it can start here at once. The rest is looked for meanwhile.
@@ -311,7 +312,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             (!sure || s.verdict == Naming.Verdict.RIGHT) && (last || (!s.facts.slow && Able.knows(s.facts) && (step.dub || !otherSound(s)))) }
         val most = min(Prefs.most, Able.sharpest); val list = all.filter { it.facts.lines <= most }.ifEmpty { all }; val light = list.filter(::fits)
         if (light.isEmpty()) return list.minByOrNull { rate(it) ?: Double.MAX_VALUE }
-        val first = light[0]
+        // A lighter file of the same sharpness comes before a less sharp one.
+        val first = light.firstOrNull { it.facts.lines == list[0].facts.lines && it.verdict == list[0].verdict } ?: light[0]
         group?.let { g -> light.firstOrNull { it.group == g && it.verdict == first.verdict }?.let { return it } }
         if (Prefs.imax && !first.facts.imax) light.firstOrNull { it.facts.imax && it.facts.lines == first.facts.lines && it.verdict == first.verdict }?.let { return it }
         return first
@@ -385,8 +387,43 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         ui.changed()
     }
 
+    private val slowOnes = HashSet<String>(); private var proven: String? = null; private var proof: Job? = null
+    /** Asked while the popcorn is still on the screen, and not in the middle of the film: does this source bring the film faster than it is watched?
+     *  When it doesn't, another one of the same quality takes its place, without a word. */
+    private fun carries(): Boolean {
+        val s = source ?: return true; val r = rate(s) ?: return true
+        if (ownChoice || proven == s.id || slowOnes.size >= 3) return true
+        fun good() = buffered - time >= 12 || !player.isLoading || (measured >= 2 && speed >= r * 1.25)
+        if (good()) { proven = s.id; return true }
+        if (proof?.isActive == true) return false
+        proof = scope.launch {
+            val end = now + 7000
+            while (now < end && !good()) { delay(300); if (source != s || !holding) return@launch }
+            if (!good() && speed < r) {
+                val v = Meter.measure(title.backdrop ?: title.poster) ?: 0.0
+                if (source != s || !holding) return@launch
+                if (v < Meter.PLENTY && v + speed < r * 1.2) thin(s, v + speed, false, begunAt)
+                else {
+                    slowOnes += s.id; heavy = Heavy(r, s.kind, now)
+                    (equal(s) ?: if (speed > r * 0.8) null else lighter(s, max(speed * 0.85, r * 0.5)))?.let { return@launch play(it, begunAt) }
+                    patient.seconds = 20
+                }
+                if (source != s) return@launch
+            }
+            proven = s.id; begin()
+        }
+        return false
+    }
+    /** As sharp as this one, and IMAX if this one is, but one that arrives in time: a smaller file, or from another add-on. */
+    private fun equal(s: Source): Source? {
+        val r = rate(s) ?: return null; val most = if (speed > 50_000) min(r * 0.85, speed * 0.85) else r * 0.7
+        return sources.filter { o -> o.id != s.id && o.id !in failed && o.id !in slowOnes && !o.facts.slow && !o.facts.fake && o.verdict == s.verdict && Able.knows(o.facts) && !otherSound(o) &&
+            o.facts.lines == s.facts.lines && o.facts.dub == s.facts.dub && (rate(o) ?: Double.MAX_VALUE).let { it <= most || (o.kind != s.kind && it < Double.MAX_VALUE && fits(o)) } }
+            .maxWithOrNull(compareBy({ if (it.facts.imax == s.facts.imax) 1 else 0 }, { rate(it) ?: 0.0 }))
+    }
+
     private fun begin() {
-        if (!holding || stage != Stage.STARTING) return
+        if (!holding || stage != Stage.STARTING || !carries()) return
         starting?.cancel(); holding = false; stage = Stage.ON; waiting = false; waits = 0; guardian?.cancel()
         player.playWhenReady = true; ui.changed()
     }
@@ -413,7 +450,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         val n = if (failed.size - notices < 6 && notices < 12) best() else null
         val f = foreign
         when {
-            n != null -> { ui.say(saying); play(n, at) }
+            n != null -> { if (stage == Stage.ON) ui.say(saying); play(n, at) }        // while the popcorn is on the screen nobody has to know
             (unanswered.isNotEmpty() || work?.isActive == true) && failed.size - notices < 6 -> { player.stop(); stage = Stage.LOOKING; late = true; held = at; ui.changed() }
             f != null -> { foreign = null; ui.say("לא נמצא מקור עם השמע המקורי"); play(f, at, true) }
             else -> stop(if (notices > 0 && notices == failed.size) "המקורות עוד יורדים לשרת. כדאי לנסות שוב בעוד כמה דקות." else "אף מקור לא עבד. אפשר לבחור אחר מהרשימה.")
@@ -458,11 +495,16 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             if (stalled) slowSource(s) else fail()
         }
     }
+    private fun mega(v: Double) = max(1, Math.round(v * 8 / 1_000_000).toInt())
     private fun thin(s: Source, v: Double, dead: Boolean, at: Double) {
         net = Line.WEAK; ui.changed()
         if (now > calm) {
             calm = now + 900_000
-            lighter(s, v * 0.75)?.let { ui.say("האינטרנט חלש, עובר לגרסה קלה ונשאר בה"); return play(it, at, ownChoice) }
+            lighter(s, v * 0.75)?.let {
+                val need = rate(s)?.let { r -> " והסרט הזה צריך ${mega(r)}" } ?: ""
+                ui.note("האינטרנט קצת עייף עכשיו", "מגיעים בערך ${mega(v)} מגה,$need. עברתי ל-${it.facts.quality ?: "גרסה קלה"} כדי שלא ייתקע. כשהאינטרנט יסתדר, אפשר לחזור לאיכות המלאה דרך ״מקורות״.")
+                return play(it, at, ownChoice)
+            }
         }
         if (++waits > 5) return fail()
         if (dead) play(s, at, ownChoice) else { patient.seconds = 25; watchOver(90) }
@@ -481,10 +523,11 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         if (now < calm) { patient.seconds = 20; return }
         calm = now + 600_000
         val r = rate(s) ?: run { patient.seconds = 20; return }
-        heavy = Heavy(r, s.kind, now)
+        heavy = Heavy(r, s.kind, now); slowOnes += s.id
+        equal(s)?.let { ui.say("עברתי למקור מהיר יותר, באותה איכות"); return play(it, time, ownChoice) }
         val most = if (speed > 50_000) min(r * 0.7, speed * 0.85) else r * 0.6
-        val n = lighter(s, most) ?: run { patient.seconds = 20; return ui.say("המקור הזה איטי, ואין קל יותר") }
-        ui.say("המקור הזה איטי, עובר לקל יותר"); play(n, time)
+        val n = lighter(s, most) ?: run { patient.seconds = 20; return ui.say("אוסף קצת קדימה, כדי שלא ייתקע") }
+        ui.say("ממשיך ב-${n.facts.quality ?: "גרסה קלה"}, כדי שלא ייתקע"); play(n, time)
     }
 
     private fun ended() {

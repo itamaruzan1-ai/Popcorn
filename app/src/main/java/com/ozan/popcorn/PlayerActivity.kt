@@ -48,9 +48,11 @@ fun clock(t: Double): String { val s = max(0, t.toInt()); return if (s >= 3600) 
 /** White words with a black edge, readable on any picture. */
 class WordsView(c: Context) : TextView(c) {
     init {
-        typeface = ResourcesCompat.getFont(c, R.font.rubik_medium); gravity = Gravity.CENTER; textAlignment = TEXT_ALIGNMENT_CENTER; textDirection = TEXT_DIRECTION_FIRST_STRONG
+        face(); gravity = Gravity.CENTER; textAlignment = TEXT_ALIGNMENT_CENTER; textDirection = TEXT_DIRECTION_FIRST_STRONG
         setTextColor(Color.WHITE); setLineSpacing(0f, 1.08f); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
     }
+    /** The usual one is Android's own Hebrew, the one that Nuvio shows too. */
+    fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); else -> android.graphics.Typeface.DEFAULT } }
     private var drawing = false
     override fun invalidate() { if (!drawing) super.invalidate() }
     override fun onDraw(c: Canvas) {
@@ -209,9 +211,9 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         }
         cover.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false
-            addView(logo, LinearLayout.LayoutParams(dp(300), dp(70))); addView(name, LinearLayout.LayoutParams(dp(700), WRAP)); addView(line, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) })
+            addView(logo, LinearLayout.LayoutParams(dp(280), dp(58))); addView(name, LinearLayout.LayoutParams(dp(700), WRAP)); addView(line, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) })
             addView(status, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) }); addView(ways, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
-        }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(334) })
+        }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(380) })
         root.addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
 
         heading = label(24f, CREAM, R.font.rubik_bold); under = label(14f, CREAM, R.font.rubik_medium).apply { alpha = 0.8f }
@@ -322,7 +324,19 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
 
     override fun words(text: String) { words.text = text }
     override fun pictures(cues: CueGroup?) { screen.subtitleView?.apply { visibility = if (cues == null) View.GONE else View.VISIBLE; setCues(cues?.cues ?: emptyList()) } }
-    override fun say(text: String) { toast.text = text; toast.animate().cancel(); toast.animate().alpha(1f).setDuration(160).withEndAction { toast.animate().alpha(0f).setStartDelay(2600).setDuration(400).start() }.setStartDelay(0).start() }
+    override fun say(text: String) { toast.text = text; toast.translationX = if (cover.visibility == View.VISIBLE) root.width * 0.26f else 0f;      // not over the poster
+        toast.animate().cancel(); toast.animate().alpha(1f).setDuration(160).withEndAction { toast.animate().alpha(0f).setStartDelay(2600).setDuration(400).start() }.setStartDelay(0).start() }
+    private var card: View? = null
+    override fun note(head: String, text: String) {
+        card?.let(root::removeView)
+        val v = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = rounded(0xF0200F33.toInt(), dp(20).toFloat()); setPadding(dp(20), dp(16), dp(20), dp(16)); isFocusable = false
+            addView(label(17f, CORN, R.font.rubik_bold, 2).apply { this.text = "📶  $head" }); addView(label(14f, CREAM, R.font.rubik_medium, 6).apply { this.text = text; setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+        }
+        card = v; root.addView(v, FrameLayout.LayoutParams(dp(290), WRAP, Gravity.TOP or Gravity.LEFT).apply { setMargins(dp(28), dp(28), 0, 0) })
+        v.translationX = -dp(330).toFloat(); v.animate().translationX(0f).setDuration(320).start()
+        hands.postDelayed({ v.animate().translationX(-dp(330).toFloat()).setDuration(300).withEndAction { root.removeView(v); if (card === v) card = null }.start() }, 11_000)
+    }
     override fun over() = finish()
 
     private val leaveKeys = Runnable { if (sitting?.paused != true) hideKeys() }
@@ -403,7 +417,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         panelList.removeAllViews(); panelScroll.scrollTo(0, 0); fill()
         if (panel.visibility != View.VISIBLE) { panel.visibility = View.VISIBLE; panel.alpha = 0f; panel.translationX = dp(40).toFloat(); panel.animate().alpha(1f).translationX(0f).setDuration(190).start() }
         val first = (0 until panelList.childCount).map { panelList.getChildAt(it) }.let { l -> l.firstOrNull { it.isFocusable && it.isSelected } ?: l.firstOrNull { it.isFocusable } }
-        panelList.post { first?.requestFocus() }
+        // The size and the timing of the words stand above the chosen ones, and must be seen.
+        panelList.post { first?.requestFocus(); if (first != null && first.bottom < panelScroll.height) panelScroll.post { panelScroll.scrollTo(0, 0) } }
     }
     private fun refill() {
         val at = panelList.indexOfChild(panelList.findFocus()); val y = panelScroll.scrollY
@@ -453,6 +468,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         panel("כתוביות", true) {
             if (s.hasWords) entry("תזמון: ${if (s.delay > 0) "+" else ""}${"%.2f".format(java.util.Locale.US, s.delay)} שנ׳", if (s.synced) "סונכרן לבד. ימינה ושמאלה מזיזים" else "ימינה מאחר, שמאלה מקדים", turn = { s.shift(s.delay + it * 0.25) }) { s.shift(0.0); refill() }
             entry("גודל: ${Prefs.size}%", "ימינה מגדיל, שמאלה מקטין", turn = { Prefs.put("wordsSize", (Prefs.size + it * 10).coerceIn(60, 200)); size() }) {}
+            entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsFace", Prefs.nextFace); words.face(); refill() }
             entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
             if (s.inners.isNotEmpty()) part("בתוך הסרט")
             s.inners.sortedBy { rank(it.language) }.forEach { t -> entry(Tongue.name(t.language), t.name, t.id == s.inner) { s.pick(t, false) } }
@@ -536,6 +552,6 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     override fun onDestroy() {
         super.onDestroy()
         if (Playing.now === this) Playing.now = null
-        hands.removeCallbacksAndMessages(null); scope.cancel(); glimpse.close(); sitting?.close(); sitting = null; session?.release()
+        hands.removeCallbacksAndMessages(null); scope.cancel(); glimpse.close(); sitting?.close(); sitting = null; session?.release(); HomeRow.soon()
     }
 }

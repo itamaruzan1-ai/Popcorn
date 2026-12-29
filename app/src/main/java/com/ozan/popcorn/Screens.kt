@@ -457,7 +457,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         addView(meta, LinearLayout.LayoutParams(dp(640), WRAP).apply { topMargin = dp(12) }); addView(story, LinearLayout.LayoutParams(dp(540), WRAP).apply { topMargin = dp(8) })
         addView(LinearLayout(a).apply {
             clipChildren = false
-            listOf(play, want, liked, seen, no, trailer).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
+            listOf(play, trailer, want, liked, seen, no).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
     }
     override val view = FrameLayout(a).apply {
@@ -492,8 +492,8 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             val minutes = d.optInt("runtime")
             val full = d.optJSONArray("genres")?.objects()?.map { it.optInt("id") }?.let { t.copy(genres = it, rating = d.optDouble("vote_average", t.rating), votes = d.optInt("vote_count", t.votes)) } ?: t
             meta.text = full.facts(if (minutes > 0) (if (minutes >= 60) "${minutes / 60} שע׳ ${minutes % 60} דק׳" else "$minutes דק׳") else null,
-                when (seasons.size) { 0 -> null; 1 -> "עונה אחת"; else -> "${seasons.size} עונות" })
-            trailer.visibility = if (video() != null) View.VISIBLE else View.GONE
+                when (seasons.size) { 0 -> null; 1 -> "עונה אחת"; else -> "${seasons.size} עונות" }) + if (Prefs.rule(t) == SourceRule.dub) " · בדיבוב עברי" else ""
+            findTrailer(d)
             build()
             launch { alike = withContext(Dispatchers.IO) { Discovery.alike(full, d) }; build() }
             if (seasons.isNotEmpty()) { pick(); turn(episode?.season?.takeIf { it in seasons } ?: seasons.first()) }
@@ -558,14 +558,21 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         Start.play(a, t, e)
     }
 
-    private fun video(): String? {
-        val all = details?.optJSONObject("videos")?.optJSONArray("results")?.objects()?.filter { it.optString("site") == "YouTube" } ?: return null
-        return (all.firstOrNull { it.optString("type") == "Trailer" } ?: all.firstOrNull())?.text("key")
-    }
+    private var asking = false
     private fun watchTrailer() {
-        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=${video() ?: return}"))
-        runCatching { a.startActivity(Intent(i).setPackage("com.google.android.youtube.tv")) }.recoverCatching { a.startActivity(i) }
-            .onFailure { Toast.makeText(a, "YouTube לא מותקן על הסטרימר", Toast.LENGTH_SHORT).show() }
+        if (asking) return
+        asking = true; trailer.text = "מחפש…"
+        scope.launch {
+            // Looked for already when the page opened; only a slow network still waits here.
+            val l = (kotlinx.coroutines.withTimeoutOrNull(9000) { finding?.await() } ?: Trailers.known(details)); asking = false; trailer.text = "טריילר"
+            if (l.isEmpty()) Toast.makeText(a, "לא נמצא טריילר", Toast.LENGTH_SHORT).show() else a.push(TrailerScreen(a, t, l))
+        }
+    }
+    private var finding: kotlinx.coroutines.Deferred<List<Trailers.Clip>>? = null
+    private fun findTrailer(d: JSONObject) {
+        trailer.visibility = if (Trailers.known(d).isNotEmpty()) View.VISIBLE else View.GONE
+        finding = scope.async(Dispatchers.IO) { Trailers.of(t, d) }
+        scope.launch { if (finding?.await()?.isNotEmpty() == true) trailer.visibility = View.VISIBLE }
     }
 
     override fun focus(item: Item) { if (item is Item.Chip) { turning?.cancel(); turning = scope.launch { delay(300); turn(item.id.removePrefix("season:").toInt()) } } }
