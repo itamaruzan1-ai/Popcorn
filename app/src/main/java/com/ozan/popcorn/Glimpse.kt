@@ -37,8 +37,8 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
     }
     private fun next() {
         stop(); val s = files.firstOrNull() ?: return; files = files.drop(1)
-        val g = TextureView(c).apply { isFocusable = false }; glass = g
-        stage.addView(g, 0, ViewGroup.LayoutParams(c.dp(224), c.dp(126)))        // behind the film, where nobody sees it
+        val g = TextureView(c).apply { isFocusable = false; alpha = 0.004f }; glass = g
+        stage.addView(g, 0, ViewGroup.LayoutParams(c.dp(224), c.dp(126)))        // behind the film. Beside a film that is narrower than the screen it would show, so it is all but clear; its pictures aren't
         val soft = MediaCodecSelector { mime, secure, tunnel -> MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunnel).sortedByDescending { it.softwareOnly } }
         val p = ExoPlayer.Builder(c, DefaultRenderersFactory(c).setMediaCodecSelector(soft).setEnableDecoderFallback(true))
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(500, 1000, 250, 250).setTargetBufferBytes(6 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build()).build()

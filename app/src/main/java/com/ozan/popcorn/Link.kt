@@ -168,6 +168,8 @@ object Link {
             q.optJSONArray("spots")?.objects()?.let(Store::merge)
             JSONObject().put("ok", true).put("time", System.currentTimeMillis()).put("spots", JSONArray(Store.since(q.optLong("since")))).put("now", onMain { Playing.now?.json(false) } ?: JSONObject.NULL)
         }
+        // The keys of the small remote on the phone.
+        "do" -> onMain { Playing.now?.let { p -> p.act(q.optString("act")); p.json(false) } }?.let { JSONObject().put("ok", true).put("now", it) } ?: JSONObject().put("error", "nothing")
         // The phone goes on with it.
         "take" -> onMain { Playing.now?.let { p -> val j = p.json(true); p.leave(); j } }?.put("ok", true) ?: JSONObject().put("error", "nothing")
         "play" -> when {
@@ -194,6 +196,7 @@ object Link {
 interface Playing {
     fun json(source: Boolean): JSONObject
     fun leave()
+    fun act(what: String)
     companion object { var now: Playing? = null }
 }
 

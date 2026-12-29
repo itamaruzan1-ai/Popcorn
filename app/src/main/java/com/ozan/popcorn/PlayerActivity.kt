@@ -470,13 +470,16 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             entry("גודל: ${Prefs.size}%", "ימינה מגדיל, שמאלה מקטין", turn = { Prefs.put("wordsSize", (Prefs.size + it * 10).coerceIn(60, 200)); size() }) {}
             entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsFace", Prefs.nextFace); words.face(); refill() }
             entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
-            if (s.inners.isNotEmpty()) part("בתוך הסרט")
-            s.inners.sortedBy { rank(it.language) }.forEachIndexed { i, t -> entry(called(t.language, i), t.name, t.id == s.inner) { s.pick(t, false) } }
-            s.outer.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(called(code, i), listOfNotNull(w.addon, w.name).joinToString(" · "), w == s.picked) { s.pick(w) } } }
+            // Hebrew and English only; and one that doesn't say, since it may be Hebrew.
+            val inside = s.inners.filter { known(it.language) || it.id == s.inner }
+            if (inside.isNotEmpty()) part("בתוך הסרט")
+            inside.sortedBy { rank(it.language) }.forEachIndexed { i, t -> entry(called(t.language, i), t.name, t.id == s.inner) { s.pick(t, false) } }
+            s.outer.filter { known(it.language) || it == s.picked }.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(called(code, i), listOfNotNull(w.addon, w.name).joinToString(" · "), w == s.picked) { s.pick(w) } } }
         }
     }
     /** The language is said only where it isn't the usual one; otherwise one thinks of the sound. */
     private fun called(l: String, i: Int) = if (l == Prefs.language) "כתוביות ${i + 1}" else if (l.isEmpty() || l == "und") "כתוביות, שפה לא ידועה" else "כתוביות ב${Tongue.name(l)}"
+    private fun known(l: String) = l == Prefs.language || l == "he" || l == "en" || l.isEmpty() || l == "und"
     private fun rank(l: String) = when (l) { Prefs.language -> 0; "he" -> 1; "en" -> 2; else -> 3 }
 
     private fun sounds() {
@@ -549,6 +552,17 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
 
     override fun json(source: Boolean): JSONObject = sitting!!.json(source)
     override fun leave() = finish()
+    override fun act(what: String) {
+        val s = sitting ?: return
+        val sound = getSystemService(android.media.AudioManager::class.java); fun loud(d: Int) = sound.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, d, android.media.AudioManager.FLAG_SHOW_UI)
+        when (what) {
+            "play" -> s.player.play(); "pause" -> s.player.pause()
+            "back" -> s.seek(s.time - 10); "forward" -> s.seek(s.time + 10)
+            "next" -> s.next?.let { s.go(it) }
+            "louder" -> loud(android.media.AudioManager.ADJUST_RAISE); "softer" -> loud(android.media.AudioManager.ADJUST_LOWER); "mute" -> loud(android.media.AudioManager.ADJUST_TOGGLE_MUTE)
+            "stop" -> finish()
+        }
+    }
 
     override fun onStop() { super.onStop(); if (!isFinishing) finish() }         // the home key: the place is kept, and the memory is free
     override fun onDestroy() {

@@ -754,7 +754,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
 
     /** For the phone. */
-    fun json(whole: Boolean): JSONObject = JSONObject().put("t", title.json()).put("s", episode?.season ?: 0).put("e", episode?.number ?: 0).put("name", episode?.name ?: "").put("at", time).put("l", length).put("paused", paused).put("on", stage == Stage.ON)
+    fun json(whole: Boolean): JSONObject = JSONObject().put("t", title.json()).put("s", episode?.season ?: 0).put("e", episode?.number ?: 0).put("name", episode?.name ?: "").put("at", time).put("l", length).put("paused", paused).put("on", stage == Stage.ON).put("more", next != null)
         .apply { if (whole) { source?.let { put("source", it.json()) }; picked?.let { put("words", JSONObject().put("url", it.url).put("lang", it.language).put("name", it.name ?: "").put("delay", delay)) } } }
 
     fun close() { keep(); scope.cancel(); player.release() }
