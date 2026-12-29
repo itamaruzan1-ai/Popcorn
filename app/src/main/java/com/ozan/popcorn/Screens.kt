@@ -218,6 +218,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
     private val waiting = Waiting(a)
     private var loading: Job? = null
     private var brandLogos: Map<String, String?> = emptyMap()
+    private var scenes: Map<String, String?> = emptyMap()
     private var rails: List<Rail> = emptyList()
     private val kinds = Halves(a, ::choose)
     private val mark = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_START }
@@ -250,8 +251,9 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
         val k = kind
         loading = scope.launch {
             val marks = async(Dispatchers.IO) { if (brand == null) hub.brands.pmap { it.id to Discovery.brandLogo(it) }.toMap() else emptyMap() }
+            val seen = async(Dispatchers.IO) { if (brand == null) hub.brands.pmap { it.id to Discovery.brandScene(hub, it, k) }.toMap() else emptyMap() }
             rails = withContext(Dispatchers.IO) { Discovery.hub(hub, brand, k) }
-            brandLogos = marks.await()
+            brandLogos = marks.await(); scenes = seen.await()
             if (rails.isEmpty()) return@launch waiting.nothing("אין כאן כלום כרגע")
             waiting.gone(); build()
             if (a.top === this@HubScreen) grid.requestFocus()
@@ -262,7 +264,7 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
         if (rails.isEmpty()) return
         val rows = arrayListOf<Row>()
         if (brand == null && hub.brands.isNotEmpty()) rows += Row.Shelf("brands", "", hub.brands.map {
-            Item.Tile("brand:${it.id}", ltr(it.title), Color.argb(255, Color.red(hub.tint) / 2 + 24, Color.green(hub.tint) / 2 + 24, Color.blue(hub.tint) / 2 + 24), brandLogos[it.id], false, !it.colored)
+            Item.Tile("brand:${it.id}", ltr(it.title), Color.argb(255, Color.red(hub.tint) / 2 + 24, Color.green(hub.tint) / 2 + 24, Color.blue(hub.tint) / 2 + 24), brandLogos[it.id], false, !it.colored, scenes[it.id])
         })
         rows += rails.map { it.row() }
         adapter.submit(rows)
@@ -408,13 +410,13 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
             waiting.gone()
             val list = (Store.recents().map { it.title } + Store.wanted()).distinctBy { it.key }.take(30)
             note.text = if (list.isEmpty()) "" else "פתחת לאחרונה, והרשימה שלך"
-            items.reset(list.map { Item.Poster(it) })
+            items.reset(list.map { Item.Poster(it, named = true) })
             return
         }
         job = scope.launch {
             delay(280)
             val list = withContext(Dispatchers.IO) { Tmdb.search(q) }
-            items.reset(list.map { Item.Poster(it) })
+            items.reset(list.map { Item.Poster(it, named = true) })
             note.text = if (list.isEmpty()) "" else "תוצאות עבור \"$q\""
             if (list.isEmpty()) waiting.nothing("לא מצאתי \"$q\"") else waiting.gone()
         }

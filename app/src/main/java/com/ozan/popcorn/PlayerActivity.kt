@@ -201,7 +201,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         cover.addView(View(this).apply { setBackgroundColor(0xB812021E.toInt()); }, FrameLayout.LayoutParams(MATCH, MATCH)); cover.addView(View(this).apply { background = Glow(null, 0.6f) }, FrameLayout.LayoutParams(MATCH, MATCH))
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
         kettle = KettleView(this, true); cover.addView(kettle, FrameLayout.LayoutParams(MATCH, MATCH))
-        name = label(30f, CREAM, R.font.rubik_black).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
+        name = label(38f, CREAM, R.font.rubik_black).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
         line = label(16f, CORN, R.font.rubik_medium).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
         status = label(16f, CREAM, R.font.rubik_medium, 2).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; alpha = 0.8f }
         glimpse = Glimpse(this, root) { b -> if (goal != null) sceneArt.setImageBitmap(b) }
@@ -211,9 +211,9 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         }
         cover.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false
-            addView(logo, LinearLayout.LayoutParams(dp(280), dp(58))); addView(name, LinearLayout.LayoutParams(dp(700), WRAP)); addView(line, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) })
+            addView(logo, LinearLayout.LayoutParams(dp(400), dp(78))); addView(name, LinearLayout.LayoutParams(dp(700), WRAP)); addView(line, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) })
             addView(status, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) }); addView(ways, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
-        }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(380) })
+        }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(406) })
         root.addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
 
         heading = label(24f, CREAM, R.font.rubik_bold); under = label(14f, CREAM, R.font.rubik_medium).apply { alpha = 0.8f }
@@ -273,10 +273,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         play.text = if (s.paused) "המשך" else "השהיה"; play.icon(if (s.paused) R.drawable.ic_play else R.drawable.ic_pause)
         facts.text = s.source?.let { x -> listOfNotNull(x.addon, x.facts.quality, x.facts.hdr, if (x.facts.imax) "IMAX" else null, x.facts.sound, if (x.facts.dub) "מדובב" else null, x.bytes?.let(::weight)).joinToString("  ·  ", transform = ::sided) } ?: ""
         when (s.stage) {
-            Stage.LOOKING -> { uncover(false); ways.visibility = View.GONE; tell(false, if (s.net == Line.GONE) GONE else if (s.tried > 0) "מחפש מקור אחר…" else "מחפש מקורות…") }
-            Stage.STARTING -> { uncover(false); ways.visibility = View.GONE; tell(s.net != Line.GONE, if (s.net == Line.GONE) GONE else if (s.net == Line.WEAK) "האינטרנט חלש, זה ייקח עוד רגע…" else s.way ?: if (s.tried > 1) "מנסה מקור אחר…" else "מתחילים…") }
+            Stage.LOOKING -> { uncover(false); low = View.GONE; tell(false, if (s.net == Line.GONE) GONE else if (s.tried > 0) "מחפש מקור אחר…" else "מחפש מקורות…") }
+            Stage.STARTING -> { uncover(false); low = View.GONE; tell(s.net != Line.GONE, if (s.net == Line.GONE) GONE else if (s.net == Line.WEAK) "האינטרנט חלש, זה ייקח עוד רגע…" else s.way ?: if (s.tried > 1) "מנסה מקור אחר…" else "מתחילים…") }
             Stage.CHOOSING -> { uncover(false); tell(false, "בחירת מקור"); if (panel.visibility != View.VISIBLE) sources() }
-            Stage.TROUBLE -> { uncover(false); tell(false, s.trouble, true); ways.visibility = View.VISIBLE; ways.getChildAt(1).visibility = if (s.sources.isEmpty()) View.GONE else View.VISIBLE; if (panel.visibility != View.VISIBLE) ways.getChildAt(0).requestFocus() }
+            Stage.TROUBLE -> { uncover(false); tell(false, s.trouble, true); low = View.VISIBLE; ways.getChildAt(1).visibility = if (s.sources.isEmpty()) View.GONE else View.VISIBLE; if (panel.visibility != View.VISIBLE) ways.getChildAt(0).requestFocus() }
             Stage.ON -> { uncover(true); beat() }
         }
         if (redraw != null && panel.visibility == View.VISIBLE && live) refill()
@@ -551,6 +551,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     }
 
     override fun json(source: Boolean): JSONObject = sitting!!.json(source)
+    /** Three buttons need the room of a large name. */
+    private var low: Int
+        get() = ways.visibility
+        set(v) { ways.visibility = v; val h = dp(if (v == View.VISIBLE) 42 else 78); if (logo.layoutParams.height != h) { logo.layoutParams = logo.layoutParams.apply { height = h }; name.textSize = if (v == View.VISIBLE) 26f else 38f } }
     override fun leave() = finish()
     override fun act(what: String) {
         val s = sitting ?: return

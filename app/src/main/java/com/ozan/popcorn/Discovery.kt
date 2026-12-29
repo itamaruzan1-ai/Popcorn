@@ -299,13 +299,24 @@ object Discovery {
 
     /** The brand's logo, only when the number really belongs to that brand. */
     suspend fun brandLogo(b: Brand): String? {
-        val (path, word) = b.logo ?: return null
+        // Without a number the studio is looked for by its name, and only the very same name counts.
+        val (path, word) = b.logo ?: return Tmdb.get("/search/company?query=${java.net.URLEncoder.encode(b.title, "UTF-8")}")?.optJSONArray("results")?.objects()
+            ?.firstOrNull { b.title.length > 5 && b.id != "originals" && it.optString("name").equals(b.title, true) && it.text("logo_path") != null }?.text("logo_path")
         if (path.startsWith("movie/")) {
             return Tmdb.get("/$path?append_to_response=images&include_image_language=en")?.optJSONObject("images")?.optJSONArray("logos")?.objects()
                 ?.mapNotNull { it.text("file_path") }?.firstOrNull { it.endsWith(".png") }
         }
         val d = Tmdb.get("/$path") ?: return null
         return if (d.optString("name").contains(word, true)) d.text("logo_path") else null
+    }
+
+    /** A scene out of what leads there now. Disney's own page has plain tiles, and so does ours. */
+    suspend fun brandScene(h: Hub, b: Brand, k: Kind): String? {
+        if (h.id == "disney") return null
+        return Kept.of("scene-${h.id}-${b.id}-${k.id}", 24.0) {
+            val kind = if (b.source(k) != null) k else k.other; val s = b.source(kind) ?: return@of emptyList()
+            load(s, lookup(h.id, kind).first, kind).filter { it.backdrop != null }.maxByOrNull { it.popularity }?.let { listOf(Rail("scene", "", listOf(it))) } ?: emptyList()
+        }.firstOrNull()?.items?.firstOrNull()?.backdrop
     }
 
     private val stay = setOf(2429, 4413, 6616, 2831, 66837, 67175)
