@@ -370,9 +370,18 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         paint()
     }
 
+    private var ask: AskView? = null
+    /** The film goes on meanwhile, and after a few seconds without an answer the question leaves. */
+    private fun askToLeave() {
+        val v = AskView(this, "לצאת מהסרט?", "יציאה", "להמשיך לצפות", ::finish, ::unask); ask = v
+        root.addView(v, FrameLayout.LayoutParams(MATCH, MATCH)); v.postDelayed({ if (ask === v) unask() }, 7000)
+    }
+    private fun unask() { ask?.let(root::removeView); ask = null }
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val s = sitting ?: return super.dispatchKeyEvent(e)
         val down = e.action == KeyEvent.ACTION_DOWN; val k = e.keyCode; val on = s.stage == Stage.ON
+        ask?.let { if (it.key(e)) return true }
         val ok = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER
         when (k) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { if (down && e.repeatCount == 0 && on) { s.toggle(); showKeys(play) }; return true }
@@ -393,6 +402,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
                 k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) jump(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, e.repeatCount) }
                 k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_MENU -> { if (down) showKeys(play) }
                 k == KeyEvent.KEYCODE_BACK && soon.visibility == View.VISIBLE -> { if (!down) passedSoon = true }
+                k == KeyEvent.KEYCODE_BACK -> { if (!down && !e.isCanceled) askToLeave() }
                 else -> return super.dispatchKeyEvent(e)
             }
             return true

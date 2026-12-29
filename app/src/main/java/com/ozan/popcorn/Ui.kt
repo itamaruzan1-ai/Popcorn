@@ -10,6 +10,8 @@ import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.widget.LinearLayout
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -101,7 +103,10 @@ fun Context.sign(name: String, res: Int, click: () -> Unit) = label(16f, CREAM, 
 
 /** A small line icon before the words, in the color of the words. */
 fun TextView.icon(res: Int?) {
-    val d = res?.let { context.getDrawable(it)?.mutate() }?.apply { setBounds(0, 0, dp(18), dp(18)); setTintList(textColors) }
+    val d = res?.let { context.getDrawable(it)?.mutate() }?.apply {
+        // The flag keeps its own colors and its own shape.
+        if (res == R.drawable.ic_israeli) setBounds(0, 0, dp(26), dp(19)) else { setBounds(0, 0, dp(18), dp(18)); setTintList(textColors) }
+    }
     setCompoundDrawablesRelative(d, null, null, null)
     compoundDrawablePadding = dp(8)
 }
@@ -128,5 +133,36 @@ class Backdrop(c: Context, private val size: String) : FrameLayout(c) {
         old.animate().alpha(0f).setDuration(450).start()
         val url = Tmdb.image(path, size) ?: return new.show(null)
         new.load(url) { listener(onSuccess = { _, _ -> if (now == path) new.animate().alpha(1f).setDuration(450).start() }) }
+    }
+}
+
+/** One question over the page. Back once more means yes: whoever presses it twice wants out. */
+class AskView(c: Context, question: String, yes: String, no: String, private val go: () -> Unit, private val stay: () -> Unit) : FrameLayout(c) {
+    private val leave = c.pill(yes) { go() }
+    private val keep = c.pill(no) { stay() }
+    init {
+        setBackgroundColor(0x99000000.toInt()); isClickable = true
+        addView(LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = rounded(0xF2241046.toInt(), dp(22).toFloat()); setPadding(dp(38), dp(26), dp(38), dp(24)); clipChildren = false; clipToPadding = false
+            addView(c.label(24f, CREAM, R.font.rubik_bold).apply { text = question; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
+            addView(c.label(13f, DIM).apply { text = "חזור פעם נוספת יוצא מיד"; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
+            addView(LinearLayout(c).apply {
+                clipChildren = false; gravity = Gravity.CENTER
+                addView(leave, LinearLayout.LayoutParams(WRAP, dp(42)).apply { marginEnd = dp(12) }); addView(keep, LinearLayout.LayoutParams(WRAP, dp(42)))
+            }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(20) })
+        }, LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        alpha = 0f; animate().alpha(1f).setDuration(160).start()
+        post { leave.requestFocus() }
+    }
+    /** Nothing under it hears a key; only the volume goes on to the TV. */
+    fun key(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE -> return false
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (!down && !e.isCanceled) go()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> if (down && e.repeatCount == 0) (if (leave.isFocused) keep else leave).requestFocus()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> if (!down) { if (keep.isFocused) stay() else go() }
+        }
+        return true
     }
 }

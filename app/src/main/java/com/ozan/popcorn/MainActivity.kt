@@ -115,14 +115,24 @@ class MainActivity : Activity() {
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         intro?.let { return if (it.key(e)) true else super.dispatchKeyEvent(e) }
+        ask?.let { return if (it.key(e)) true else super.dispatchKeyEvent(e) }
         if (e.action == KeyEvent.ACTION_DOWN && (e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) && stack.last().arrow(e.keyCode)) return true
         return super.dispatchKeyEvent(e)
     }
 
+    private var ask: AskView? = null
+    /** The first page is the last one before the TV's own home. */
+    private fun askToLeave() {
+        val from = currentFocus
+        val v = AskView(this, "לצאת מפופקורן?", "יציאה", "להישאר", { unask(); finishAndRemoveTask() }) { unask(); from?.requestFocus() }; ask = v
+        root.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+    private fun unask() { ask?.let(root::removeView); ask = null }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (stack.last().back()) return
-        if (stack.size > 1) pop() else finish()
+        if (stack.size > 1) pop() else askToLeave()
     }
 
     override fun onStop() { super.onStop(); intro?.finish(); if (top is SyncScreen || top is TrailerScreen) pop() }
