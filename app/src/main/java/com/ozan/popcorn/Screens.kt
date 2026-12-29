@@ -464,9 +464,59 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             listOf(play, trailer, want, liked, seen, no).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) })
     }
+    // While one walks along the films in the same style, the page shows the one in focus: its scene, its logo and a few words.
+    private val otherLogo = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_END }
+    private val otherName = a.label(34f, CREAM, R.font.rubik_black, 2)
+    private val otherMeta = a.label(15f, CORN, R.font.rubik_medium)
+    private val otherStory = a.label(15f, CREAM, lines = 3).apply { setLineSpacing(0f, 1.12f); alpha = 0.88f }
+    private val other = LinearLayout(a).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.BOTTOM; alpha = 0f; setPadding(dp(48), 0, dp(48), 0)
+        addView(otherLogo, LinearLayout.LayoutParams(dp(330), dp(104))); addView(otherName, LinearLayout.LayoutParams(dp(560), WRAP))
+        addView(otherMeta, LinearLayout.LayoutParams(dp(640), WRAP).apply { topMargin = dp(12) }); addView(otherStory, LinearLayout.LayoutParams(dp(560), WRAP).apply { topMargin = dp(8) })
+    }
+    private var alikeAt = -1            // which row they are
+    private var walking = false
+    private var walk: Job? = null
+
+    /** Down to them, or back up to the film of this page. */
+    private fun walks(on: Boolean) {
+        if (on == walking) return
+        walking = on
+        // Their row stands at the foot of the screen, and not at its top as the others do.
+        grid.windowAlignmentOffset = if (on) a.dp(ROOM) else 0
+        for (i in 0 until grid.childCount) grid.getChildAt(i).let { fade(it, grid.getChildAdapterPosition(it), 240) }
+        if (!on) { walk?.cancel(); other.animate().alpha(0f).setDuration(160).start(); backdrop.show(t.backdrop ?: details?.text("backdrop_path")) }
+    }
+    private fun fade(v: View, position: Int, time: Long) {
+        val to = if (walking && position in 0 until alikeAt) 0f else 1f
+        v.animate().cancel(); if (time == 0L) v.alpha = to else v.animate().alpha(to).setDuration(time).start()
+    }
+    private fun preview(o: Title) {
+        walk?.cancel()
+        walk = scope.launch {
+            val more = async(Dispatchers.IO) { runCatching { Tmdb.get(Nuvio.details(o)) }.getOrNull() }
+            delay(170)          // a quick walk doesn't stop at every one
+            other.animate().alpha(0f).setDuration(130).start(); backdrop.show(o.backdrop)
+            delay(130)
+            val d = kotlinx.coroutines.withTimeoutOrNull(700) { more.await() }
+            fun fill(d: JSONObject?) { val m = d?.optInt("runtime") ?: 0; otherMeta.text = o.facts(if (m > 0) (if (m >= 60) "${m / 60} שע׳ ${m % 60} דק׳" else "$m דק׳") else null) }
+            fill(d); otherName.text = sided(o.name); otherStory.text = o.overview.ifBlank { d?.text("overview") ?: "" }
+            otherLogo.visibility = View.GONE; otherName.visibility = View.VISIBLE
+            val path = d?.let(Nuvio::logo)
+            if (path != null) {
+                val here = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                otherLogo.load(Tmdb.image(path, "w500")) { listener(onSuccess = { _, _ -> here.complete(true) }, onError = { _, _ -> here.complete(false) }) }
+                if (kotlinx.coroutines.withTimeoutOrNull(900) { here.await() } == true) { otherLogo.visibility = View.VISIBLE; otherName.visibility = View.GONE }
+            }
+            other.animate().alpha(1f).setDuration(260).start()
+            if (d == null) more.await()?.let(::fill)
+        }
+    }
+
     override val view = FrameLayout(a).apply {
         addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
         addView(View(a).apply { background = Glow(null, 0.55f) }, FrameLayout.LayoutParams(MATCH, MATCH))
+        addView(other, FrameLayout.LayoutParams(MATCH, dp(ROOM - 14)))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
@@ -481,7 +531,14 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         }
         marks(); backdrop.show(t.backdrop); build()
         grid.addOnChildViewHolderSelectedListener(object : OnChildViewHolderSelectedListener() {
-            override fun onChildViewHolderSelected(p: RecyclerView, v: RecyclerView.ViewHolder?, position: Int, sub: Int) { backdrop.animate().alpha(if (position > 0) 0.3f else 1f).setDuration(250).start() }
+            override fun onChildViewHolderSelected(p: RecyclerView, v: RecyclerView.ViewHolder?, position: Int, sub: Int) {
+                walks(position == alikeAt && position > 0)
+                backdrop.animate().alpha(if (position > 0 && !walking) 0.3f else 1f).setDuration(250).start()
+            }
+        })
+        grid.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+            override fun onChildViewAttachedToWindow(v: View) = fade(v, grid.getChildAdapterPosition(v), 0)
+            override fun onChildViewDetachedFromWindow(v: View) {}
         })
         grid.post { play.requestFocus() }
         Novelty.look(t) { if (it.line.isNotEmpty()) { above.text = it.line; above.visibility = View.VISIBLE } }
@@ -545,6 +602,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         val shown = parts.filter { it.season == season }
         if (shown.isNotEmpty()) rows += Row.Shelf("parts$season", if (seasons.size > 1) "" else "פרקים", shown.map { Item.Part(it, last?.season == it.season && last.episode == it.number, Store.isSeen(t, it)) })
         if (alike.isNotEmpty()) rows += Row.Shelf("alike", "עוד בסגנון הזה", alike.map { Item.Poster(it) })
+        alikeAt = if (alike.isNotEmpty()) rows.size - 1 else -1
         adapter.submit(rows)
     }
     private val header = Row.Custom("head", head)
@@ -579,12 +637,13 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
         scope.launch { if (finding?.await()?.isNotEmpty() == true) trailer.visibility = View.VISIBLE }
     }
 
-    override fun focus(item: Item) { if (item is Item.Chip) { turning?.cancel(); turning = scope.launch { delay(300); turn(item.id.removePrefix("season:").toInt()) } } }
+    override fun focus(item: Item) { if (item is Item.Poster) preview(item.title); if (item is Item.Chip) { turning?.cancel(); turning = scope.launch { delay(300); turn(item.id.removePrefix("season:").toInt()) } } }
     override fun click(item: Item) {
         when (item) { is Item.Poster -> title(item.title); is Item.Part -> { looked = item.episode; a.push(EpisodeScreen(a, t, item.episode, parts, seasons, { start(it) }) { looked = it }) } is Item.Chip -> turn(item.id.removePrefix("season:").toInt()); else -> {} }
     }
     override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) else if (item is Item.Part) start(item.episode) else click(item) }
     override fun back(): Boolean { if (grid.selectedPosition > 0 && grid.hasFocus()) { grid.selectedPosition = 0; grid.post { play.requestFocus() }; return true }; return false }
+    private companion object { const val ROOM = 288 }
 }
 
 // MARK: - one episode
