@@ -170,6 +170,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private var cues = emptyList<Cue>()
     private var lines = ArrayList<Double>()
     private val broken = HashSet<String>()
+    private val files = HashMap<String, List<Cue>>()       // those that were read already
+    private var searching: Job? = null; private var compared = 0
     private var begunAt = 0.0
     private var begun = 0L
     private var saved = 0L
@@ -214,7 +216,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun open(choose: Boolean, sent: Source? = null, at: Double? = null, given: JSONObject? = null) {
         listOf(work, patience, guardian, finding, doubting).forEach { it?.cancel() }
         stage = Stage.LOOKING; answers.clear(); unanswered.clear(); checked.clear(); failed.clear(); second.clear(); slowOnes.clear(); proven = null; late = false; held = at; warmed = false; sources = emptyList()
-        tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
+        tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); files.clear(); searching?.cancel(); compared = 0; lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
         ui.changed()
         // From the phone: it plays there already, so it can start here at once. The rest is looked for meanwhile.
         if (sent != null) {
@@ -599,7 +601,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         if (sound) { soundSet = true; override(t, C.TRACK_TYPE_AUDIO) } else { chosenWords = true; own(null, false); inner = t.id; override(t, C.TRACK_TYPE_TEXT) }
         ui.changed()
     }
-    fun pick(w: OuterWords?) { chosenWords = true; inner = null; own(w, true); ui.changed() }
+    fun pick(w: OuterWords?) { searching?.cancel(); chosenWords = true; inner = null; own(w, true); ui.changed() }
     /** The track inside the video whose words are shown. */
     var inner: String? = null; private set
 
@@ -631,9 +633,10 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         when {
             t != null -> { own(null, false); inner = t.id; override(t, C.TRACK_TYPE_TEXT) }
             picked != null || inner != null && inners.any { it.id == inner } -> listen()
-            else -> outer.firstOrNull { it.language == want && it.url !in broken }?.let { own(it, true) } ?: run {
+            ranked(want).isNotEmpty() -> find(want) { choose1() }        // none was good: whatever comes after it
+            else -> run {
                 // No Hebrew anywhere: English is better than nothing.
-                if (asked && want == "he") inners.firstOrNull { it.language == "en" }?.let { inner = it.id; override(it, C.TRACK_TYPE_TEXT) } ?: outer.firstOrNull { it.language == "en" && it.url !in broken }?.let { own(it, true) }
+                if (asked && want == "he") inners.firstOrNull { it.language == "en" }?.let { inner = it.id; override(it, C.TRACK_TYPE_TEXT) } ?: ranked("en").takeIf { it.isNotEmpty() }?.let { find("en") {} }
             }
         }
     }
@@ -645,14 +648,62 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         listen()
         if (w == null || !load) return
         scope.launch {
-            val (d, why) = Addons.bytes(w.url)
-            val l = withContext(Dispatchers.Default) { d?.let { Words.parse(Words.text(Words.open(it))) } ?: emptyList() }
+            val l = read(w)
             if (picked != w) return@launch
-            if (l.isNotEmpty()) { cues = l; return@launch ui.changed() }
-            broken += w.url; picked = null
-            // Another file in the same language, a few times.
-            outer.firstOrNull { it.language == w.language && it.url !in broken }?.takeIf { broken.size < 6 }?.let { return@launch own(it, true) }
-            ui.say("הכתוביות לא נטענו: ${why.ifEmpty { "סוג קובץ לא מוכר" }}"); ui.changed()
+            if (l != null) { cues = l; return@launch ui.changed() }
+            picked = null
+            // Another one in the same language, also when this one was chosen by hand: nobody chose a message about an error.
+            if (ranked(w.language).isEmpty()) { ui.say("לא נמצאו כתוביות תקינות"); return@launch ui.changed() }
+            if (chosenWords) ui.say("הכתוביות האלה פגומות, מחליף לאחרות")
+            find(w.language) { ui.say("לא נמצאו כתוביות תקינות") }
+        }
+    }
+    private val fullLength get() = if (length > 0) length else (minutes ?: 0) * 60.0
+    /** Those of one language that weren't found to be broken, the ones made for this very file first. */
+    private fun ranked(language: String): List<OuterWords> {
+        val video = source?.let { it.filename ?: it.title }
+        return outer.withIndex().filter { it.value.language == language && it.value.url !in broken }.sortedByDescending { Fitting.alike(it.value.release, video) - it.index * 0.15 }.map { it.value }
+    }
+    /** Reads it, once, and looks whether it is really what it says. A message in place of the words is never shown. */
+    private suspend fun read(w: OuterWords): List<Cue>? {
+        files[w.url]?.let { return it }
+        val (d, _) = Addons.bytes(w.url)
+        val l = withContext(Dispatchers.Default) { d?.let { runCatching { Words.parse(Words.text(Words.open(it))) }.getOrNull() } ?: emptyList() }
+        if (Fitting.judge(l, w.language, fullLength) == null) { broken += w.url; return null }
+        files[w.url] = l
+        return l
+    }
+    /** A few are read together, and the one that fits this video best is shown. The slow ones aren't waited for. */
+    private fun find(language: String, nothing: () -> Unit) {
+        searching?.cancel()
+        searching = scope.launch {
+            repeat(4) {
+                val some = ranked(language).take(4); if (some.isEmpty()) return@repeat
+                val video = source?.let { it.filename ?: it.title }
+                val asked = some.map { w -> async { read(w) } }
+                // The first good one opens a short wait for the others.
+                while (asked.any { it.isActive } && asked.none { it.isCompleted && it.getCompleted() != null }) delay(80)
+                val end = now + 2000; while (asked.any { it.isActive } && now < end) delay(80)
+                val best = some.withIndex().mapNotNull { (i, w) ->
+                    val l = asked[i].takeIf { it.isCompleted }?.getCompleted() ?: return@mapNotNull null
+                    w to Fitting.alike(w.release, video) - i * 0.15 + (Fitting.judge(l, language, fullLength) ?: -20.0)
+                }.maxByOrNull { it.second }?.first
+                asked.forEach { it.cancel() }
+                if (best != null) { if (picked == null) own(best, true); ui.changed(); return@launch }
+            }
+            nothing()
+        }
+    }
+    /** These are not in time with the video. Others of the same language are tried against it, and if one is, it takes their place. */
+    private fun better(than: OuterWords, fits: (List<Cue>) -> Boolean) {
+        searching?.cancel()
+        searching = scope.launch {
+            for (w in ranked(than.language).filter { it != than }.take(12)) {
+                val l = read(w) ?: continue
+                val good = withContext(Dispatchers.Default) { fits(l) }
+                if (picked != than || chosenWords || byHand) return@launch
+                if (good) { ui.say("נמצאו כתוביות שמתאימות יותר"); own(w, true); return@launch ui.changed() }
+            }
         }
     }
     val hasWords get() = cues.isNotEmpty()
@@ -671,7 +722,11 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             lines.add(t); if (lines.size > 16) lines.removeAt(0)
             val now = ArrayList(lines); val file = cues; val from = picked
             scope.launch {
-                val d = withContext(Dispatchers.Default) { Sync.delay(now, file) } ?: return@launch
+                val d = withContext(Dispatchers.Default) { Sync.delay(now, file) } ?: run {
+                    // Sixteen lines, and nothing is at its place: these belong to another version.
+                    if (now.size >= 16 && !synced && !chosenWords && compared < 3 && from != null && picked == from) { compared++; lines.clear(); better(from) { Sync.delay(now, it) != null } }
+                    return@launch
+                }
                 if (byHand || picked != from) return@launch
                 if (abs(d - delay) > 0.15) { delay = Math.round(d * 100) / 100.0; ui.say("הכתוביות סונכרנו") }
                 synced = true

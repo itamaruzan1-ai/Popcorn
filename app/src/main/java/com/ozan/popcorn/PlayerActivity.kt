@@ -471,10 +471,12 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsFace", Prefs.nextFace); words.face(); refill() }
             entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
             if (s.inners.isNotEmpty()) part("בתוך הסרט")
-            s.inners.sortedBy { rank(it.language) }.forEach { t -> entry(Tongue.name(t.language), t.name, t.id == s.inner) { s.pick(t, false) } }
-            s.outer.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(Tongue.name(code)); l.take(if (code == Prefs.language) 40 else 8).forEach { w -> entry(w.name ?: Tongue.name(code), w.addon, w == s.picked) { s.pick(w) } } }
+            s.inners.sortedBy { rank(it.language) }.forEachIndexed { i, t -> entry(called(t.language, i), t.name, t.id == s.inner) { s.pick(t, false) } }
+            s.outer.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(called(code, i), listOfNotNull(w.addon, w.name).joinToString(" · "), w == s.picked) { s.pick(w) } } }
         }
     }
+    /** The language is said only where it isn't the usual one; otherwise one thinks of the sound. */
+    private fun called(l: String, i: Int) = if (l == Prefs.language) "כתוביות ${i + 1}" else if (l.isEmpty() || l == "und") "כתוביות, שפה לא ידועה" else "כתוביות ב${Tongue.name(l)}"
     private fun rank(l: String) = when (l) { Prefs.language -> 0; "he" -> 1; "en" -> 2; else -> 3 }
 
     private fun sounds() {

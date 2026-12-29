@@ -75,7 +75,8 @@ data class Addon(val address: String, val name: String, val manifest: String, va
 }
 
 /** A file of words that an add-on offers. */
-data class OuterWords(val url: String, val language: String, val name: String?, val addon: String)
+/** `release`: all that was said about it, mostly the name of the file it was made for. */
+data class OuterWords(val url: String, val language: String, val name: String?, val addon: String, val release: String? = null)
 
 /** One playable source of a title. */
 data class Source(
@@ -110,7 +111,7 @@ data class Source(
         }
 
         fun words(l: JSONArray?, addon: String) = l?.objects()?.mapNotNull { o ->
-            o.text("url")?.let { OuterWords(it, Tongue.code(o.text("lang") ?: o.optString("language")), o.text("label") ?: o.text("title"), addon) }
+            o.text("url")?.let { OuterWords(it, Tongue.code(o.text("lang") ?: o.optString("language")), o.text("label") ?: o.text("title"), addon, listOfNotNull(o.text("label"), o.text("title"), o.text("id")).maxByOrNull { it.length }) }
         } ?: emptyList()
     }
 }
