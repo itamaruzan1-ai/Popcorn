@@ -318,7 +318,6 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
         }
         fun bind(i: Item.Wide) {
             card.contentDescription = i.title.name
-            under?.text = sided(i.title.name); year?.text = listOfNotNull(if (i.title.kind.movies) "סרט" else "סדרה", i.title.year?.toString()).joinToString(" · ")
             name.text = sided(i.title.name); more.text = i.line; name.visibility = View.VISIBLE
             picture.show(Tmdb.image(i.title.backdrop ?: i.title.poster, if (big) "w780" else "w300"))
             finding?.cancel(); logo.visibility = View.GONE; logo.show(null)

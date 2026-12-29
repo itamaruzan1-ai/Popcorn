@@ -6,7 +6,8 @@ object Fitting {
     /** null: not the words of any film. Otherwise the more the better. `length` 0: not known yet. */
     fun judge(cues: List<Cue>, language: String, length: Double): Double? {
         val end = cues.lastOrNull()?.to ?: return null
-        if (cues.size < (if (length > 600 || length == 0.0) 15 else 3)) return null           // a message, or only the songs
+        val least = if (length > 600.0 || length == 0.0) 15 else 3
+        if (least > cues.size) return null           // a message, or only the songs
         val letters = when (language) { "he" -> '\u05D0'..'\u05EA'; "ar" -> '\u0621'..'\u064A'; else -> null }
         if (letters != null && cues.count { c -> c.text.any { it in letters } } < cues.size * 0.3) return null
         if (length <= 600) return 0.0
