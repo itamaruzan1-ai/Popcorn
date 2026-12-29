@@ -152,6 +152,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private val unanswered = HashSet<String>()
     private val checked = HashSet<String>()
     private val failed = HashSet<String>()
+    private val slowOnes = HashSet<String>(); private var proven: String? = null; private var proof: Job? = null
     private val second = HashMap<String, Long>()
     private var notices = 0
     private var late = false
@@ -387,7 +388,6 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         ui.changed()
     }
 
-    private val slowOnes = HashSet<String>(); private var proven: String? = null; private var proof: Job? = null
     /** Asked while the popcorn is still on the screen, and not in the middle of the film: does this source bring the film faster than it is watched?
      *  When it doesn't, another one of the same quality takes its place, without a word. */
     private fun carries(): Boolean {

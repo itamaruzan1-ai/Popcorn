@@ -29,7 +29,7 @@ object HomeRow {
     /** Several changes come together; once is enough. */
     @Synchronized fun soon(wait: Long = 800) {
         if (!::app.isInitialized) return
-        work?.cancel(); work = scope.launch { delay(wait); runCatching { write() }.onFailure { Log.w("HomeRow", it.toString()) } }
+        work?.cancel(); work = scope.launch { delay(wait); runCatching { write() }.onFailure { Log.w("Popcorn", "home row " + it.toString()) } }
     }
 
     private suspend fun card(p: Store.Place): Card? {
@@ -58,6 +58,7 @@ object HomeRow {
             val v = values(c)
             if (old != null && !old.removed) r.update(TvContract.buildWatchNextProgramUri(old.id), v, null, null) else r.insert(Next.CONTENT_URI, v)
         }
+        Log.i("Popcorn", "home row: ${cards.size} cards, ${rows.size} were there")
         left.forEach { r.delete(TvContract.buildWatchNextProgramUri(it.id), null, null) }
     }
 

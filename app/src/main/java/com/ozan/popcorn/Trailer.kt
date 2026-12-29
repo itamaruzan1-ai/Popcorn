@@ -33,7 +33,7 @@ object Trailers {
         kept[t.key]?.let { return it }
         val known = known(d)
         val searched = if (t.israeli) emptyList() else search(t, d)
-        val out = (known.filter { it.hebrew } + searched + known.filter { !it.hebrew }).distinctBy { it.key }
+        val out = (known.filter { it.hebrew } + searched + known.filter { !it.hebrew }.take(3)).distinctBy { it.key }
         if (out.isNotEmpty()) kept[t.key] = out
         return out
     }
@@ -54,7 +54,7 @@ object Trailers {
                 mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", "Accept-Language" to "en", "Cookie" to "SOCS=CAI")) ?: continue
             read(page).forEach { f -> found.putIfAbsent(f.key, f) }
         }
-        return found.values.mapNotNull { f -> score(f, t, english)?.let { it to f } }.sortedByDescending { it.first }.take(4).map { Clip(it.second.key, true) }
+        return found.values.mapNotNull { f -> score(f, t, english)?.let { it to f } }.sortedByDescending { it.first }.take(4).onEach { (s, f) -> android.util.Log.i("Popcorn", "found $s ${f.key} ${f.seconds}s ${f.year} ${f.channel}: ${f.title}") }.map { Clip(it.second.key, true) }
     }
 
     private val hebrew = Regex("[א-ת]")
@@ -121,6 +121,7 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
     private var at = 0; private var web: WebView? = null; private var playing = false; private var gone = false
     private val word = a.label(18f, CREAM, R.font.rubik_medium).apply { text = "טוען טריילר…" }
     private val time = a.label(16f, CREAM, R.font.rubik_bold)
+    private val sheet = View(a).apply { setBackgroundColor(NIGHT) }
     private val line = View(a).apply { background = rounded(CREAM, a.dp(2).toFloat()); pivotX = 0f; scaleX = 0f }
     private val foot = LinearLayout(a).apply {
         orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR; alpha = 0f; setPadding(dp(48), dp(40), dp(48), dp(30)); background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xCC000000.toInt(), 0))
@@ -130,15 +131,18 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
     }
     private val glass = View(a).apply { isFocusable = true; isClickable = true; defaultFocusHighlightEnabled = false; setOnClickListener { js("toggle()") } }
     private val away = Runnable { if (playing) foot.animate().alpha(0f).setDuration(300).start() }
-    private val late = Runnable { if (!playing) next() }
+    private var slow = 0
+    private val late = Runnable { if (!playing) { if (++slow >= 2) outside() else next() } }
     override val view = FrameLayout(a).apply {
         setBackgroundColor(Color.BLACK)
-        addView(word, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER)); addView(foot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)); addView(glass, FrameLayout.LayoutParams(MATCH, MATCH))
+        addView(sheet, FrameLayout.LayoutParams(MATCH, MATCH)); addView(word, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER)); addView(foot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)); addView(glass, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
     private inner class Ears {
         @JavascriptInterface fun state(s: Int) { view.post { heard(s) } }
         @JavascriptInterface fun time(now: Double, all: Double) { view.post { if (all > 0) { line.scaleX = (now / all).coerceIn(0.0, 1.0).toFloat(); time.text = "${clock(now)} / ${clock(all)}" } } }
+        /** YouTube wants to see a person first. That holds for every clip here, so its own app shows it. */
+        @JavascriptInterface fun wall() { view.post { outside() } }
         @JavascriptInterface fun bad() { view.post { next() } }
     }
 
@@ -149,24 +153,32 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
         val w = runCatching { WebView(a) }.getOrNull() ?: return outside()
         web = w
         w.settings.javaScriptEnabled = true; w.settings.mediaPlaybackRequiresUserGesture = false; w.settings.domStorageEnabled = true
-        w.setBackgroundColor(Color.BLACK); w.webChromeClient = WebChromeClient(); w.isFocusable = false; w.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        w.addJavascriptInterface(Ears(), "app"); w.visibility = View.INVISIBLE
+        w.setBackgroundColor(Color.BLACK); w.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { if ("ermissions" !in m.message() && "ecognized" !in m.message()) android.util.Log.i("Popcorn", "trailer: " + m.message().take(400)); return true }
+            override fun getDefaultVideoPoster(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        }; w.isFocusable = false; w.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: WebView, url: String?) { v.evaluateJavascript(eyes, null) } }
+        w.addJavascriptInterface(Ears(), "app");
+        // Always on the screen: a page that isn't seen doesn't start a video by itself. Until it plays a dark sheet lies over it.
         view.addView(w, 0, FrameLayout.LayoutParams(MATCH, MATCH))
         load()
     }
     private fun load() {
-        playing = false; word.visibility = View.VISIBLE; view.removeCallbacks(late); view.postDelayed(late, 14_000)
-        val clip = clips[at]; val more = if (clip.hebrew) "" else ",cc_lang_pref:'he',cc_load_policy:1"
-        // YouTube refuses to play in apps that don't say who they are, so the page has the app's name for an address.
-        web?.loadDataWithBaseURL("https://com.ozan.popcorn", """<!doctype html><meta name="referrer" content="origin"><style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{width:100vw;height:100vh;border:0}</style><div id="p"></div>
-<script>var p,last=0;function onYouTubeIframeAPIReady(){p=new YT.Player('p',{width:'100%',height:'100%',videoId:'${clip.key}',playerVars:{autoplay:1,controls:0,rel:0,fs:0,disablekb:1,iv_load_policy:3,playsinline:1,hl:'he',origin:'https://com.ozan.popcorn'$more},events:{onReady:function(e){e.target.playVideo()},onStateChange:function(e){app.state(e.data)},onError:function(){app.bad()}}})}
-function toggle(){p.getPlayerState()==1?p.pauseVideo():p.playVideo()}function jump(s){p.seekTo(Math.max(0,p.getCurrentTime()+s),true)}
-setInterval(function(){if(p&&p.getCurrentTime)app.time(p.getCurrentTime(),p.getDuration())},400)</script><script src="https://www.youtube.com/iframe_api"></script>""", "text/html", "utf-8", null)
+        playing = false; word.visibility = View.VISIBLE; sheet.visibility = View.VISIBLE; android.util.Log.i("Popcorn", "trailer ${clips[at].key} ${clips[at].hebrew} of ${clips.size}"); view.removeCallbacks(late); view.postDelayed(late, 14_000)
+        val clip = clips[at]; val more = if (clip.hebrew) "" else "&cc_lang_pref=he&cc_load_policy=1"
+        // YouTube refuses to play in apps that don't say who they are.
+        web?.loadUrl("https://www.youtube.com/embed/${clip.key}?autoplay=1&controls=0&rel=0&fs=0&disablekb=1&iv_load_policy=3&playsinline=1&hl=he$more", mapOf("Referer" to "https://com.ozan.popcorn/"))
     }
+    /** The page is YouTube's own. Only its video is asked how it goes. */
+    private val eyes = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0;function V(){return document.querySelector('video')}
+window.toggle=function(){var v=V();if(v){v.paused?v.play():v.pause()}};window.jump=function(s){var v=V();if(v)v.currentTime=Math.max(0,v.currentTime+s)};
+setInterval(function(){var e=document.querySelector('.ytp-error');if(e&&e.offsetHeight>0){if(last!=-5){last=-5;console.log('refused: '+e.innerText);app.bad()}return}
+var v=V();if(!v)return;n++;if(n>9&&v.readyState==0&&!wall&&/\\bbot\\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
+var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""
     private fun heard(s: Int) {
         if (gone) return
         when (s) {
-            1 -> { val was = playing; playing = true; view.removeCallbacks(late); word.visibility = View.GONE; web?.visibility = View.VISIBLE; if (was) hide(1500) else show() }
+            1 -> { val was = playing; playing = true; view.removeCallbacks(late); word.visibility = View.GONE; sheet.visibility = View.GONE; if (was) hide(1500) else show() }
             2 -> { playing = false; view.removeCallbacks(away); foot.animate().alpha(1f).setDuration(150).start() }
             0 -> a.onBackPressed()
         }
