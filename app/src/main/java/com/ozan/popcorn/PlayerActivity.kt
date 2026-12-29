@@ -553,6 +553,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         if (id != told) {
             told = id
             m.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, s.title.name).putString(MediaMetadata.METADATA_KEY_ARTIST, e?.let { "S${it.season}E${it.number}" } ?: s.title.year?.toString() ?: "")
+                // The third line of its description, which is all that the remote can read from outside.
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, "tmdb:${s.title.kind.id}:${s.title.tmdb}")
                 .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "${s.title.kind.id}:${s.title.tmdb}").putLong(MediaMetadata.METADATA_KEY_DURATION, (s.length * 1000).toLong()).build())
         }
         val st = if (s.stage != Stage.ON) PlaybackState.STATE_CONNECTING else if (s.paused) PlaybackState.STATE_PAUSED else if (s.waiting) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PLAYING
