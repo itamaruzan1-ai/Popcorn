@@ -173,7 +173,7 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
     private val eyes = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0;function V(){return document.querySelector('video')}
 window.toggle=function(){var v=V();if(v){v.paused?v.play():v.pause()}};window.jump=function(s){var v=V();if(v)v.currentTime=Math.max(0,v.currentTime+s)};
 setInterval(function(){var e=document.querySelector('.ytp-error');if(e&&e.offsetHeight>0){if(last!=-5){last=-5;console.log('refused: '+e.innerText);app.bad()}return}
-var v=V();if(!v)return;n++;if(n>9&&v.readyState==0&&!wall&&/\\bbot\\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
+var v=V();if(!v)return;n++;if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
 var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""
     private fun heard(s: Int) {
         if (gone) return
