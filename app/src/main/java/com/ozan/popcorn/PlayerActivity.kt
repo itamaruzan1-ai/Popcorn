@@ -266,7 +266,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val e = s.episode; val sub = listOfNotNull(e?.let { "עונה ${it.season} · פרק ${it.number}" }, e?.name?.let(::sided)).joinToString("  ·  ")
         line.text = sub; line.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
         under.text = sub.ifEmpty { s.title.year?.toString() ?: "" }
-        if (logo.visibility != View.VISIBLE) Nuvio.logo(s.details)?.let { path -> if (logo.tag != path) { logo.tag = path; logo.load(Tmdb.image(path, "w500")) { listener(onSuccess = { _, _ -> if (sitting === s) { logo.visibility = View.VISIBLE; name.visibility = View.GONE } }) } } }
+        if (logo.visibility != View.VISIBLE) Nuvio.logo(s.details)?.let { path -> if (logo.tag != path) { logo.tag = path; logo.logo(Nuvio.logos(s.details)) { if (it && sitting === s) { logo.visibility = View.VISIBLE; name.visibility = View.GONE } } } }
         if (kettle.bare) s.details?.text("poster_path")?.let(kettle::poster)
         if (s.title.backdrop == null) s.details?.text("backdrop_path")?.let { backdrop.show(it) }
         parts.visibility = if (s.series) View.VISIBLE else View.GONE; following.visibility = if (s.next != null) View.VISIBLE else View.GONE

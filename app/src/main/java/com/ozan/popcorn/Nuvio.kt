@@ -19,9 +19,11 @@ object Nuvio {
     fun details(t: Title) = "/${t.kind.tmdb}/${t.tmdb}?language=he-IL&append_to_response=external_ids,images,videos,recommendations&include_image_language=he,en,null&include_video_language=he,en"
 
     /** The logo of the title: Hebrew, else English. */
-    fun logo(d: JSONObject?): String? {
-        val all = d?.optJSONObject("images")?.optJSONArray("logos")?.objects()?.filter { it.optString("file_path").endsWith(".png") } ?: return null
-        return (all.firstOrNull { it.text("iso_639_1") == "he" } ?: all.firstOrNull { it.text("iso_639_1") == "en" })?.text("file_path")
+    fun logo(d: JSONObject?): String? = logos(d).firstOrNull()
+    /** All the Hebrew ones, or where there is none the English ones. */
+    fun logos(d: JSONObject?): List<String> {
+        val all = d?.optJSONObject("images")?.optJSONArray("logos")?.objects()?.filter { it.optString("file_path").endsWith(".png") } ?: return emptyList()
+        return all.filter { it.text("iso_639_1") == "he" }.ifEmpty { all.filter { it.text("iso_639_1") == "en" } }.mapNotNull { it.text("file_path") }.take(4)
     }
 
     fun play(c: Context, t: Title, target: Target, e: Episode?) {

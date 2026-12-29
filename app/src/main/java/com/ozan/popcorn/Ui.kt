@@ -166,3 +166,19 @@ class AskView(c: Context, question: String, yes: String, no: String, private val
         return true
     }
 }
+
+/** A film's own logo, only if it can be read here: some are black, made for a light page, and then its name is better written. */
+fun ImageView.logo(paths: List<String>, done: (Boolean) -> Unit) {
+    val path = paths.firstOrNull() ?: return done(false)
+    load(Tmdb.image(path, "w500")) {
+        allowHardware(false)
+        listener(onSuccess = { _, r -> if (r.drawable.shines()) done(true) else logo(paths.drop(1), done) }, onError = { _, _ -> logo(paths.drop(1), done) })
+    }
+}
+private fun Drawable.shines(): Boolean = runCatching {
+    val b = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.ARGB_8888); val old = copyBounds()
+    setBounds(0, 0, 64, 32); draw(android.graphics.Canvas(b)); bounds = old
+    val all = IntArray(64 * 32); b.getPixels(all, 0, 64, 0, 0, 64, 32)
+    val solid = all.filter { Color.alpha(it) > 140 }
+    solid.isEmpty() || solid.count { 0.3 * Color.red(it) + 0.59 * Color.green(it) + 0.11 * Color.blue(it) < 58 } < solid.size * 0.4
+}.getOrDefault(true)

@@ -502,10 +502,10 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             fun fill(d: JSONObject?) { val m = d?.optInt("runtime") ?: 0; otherMeta.text = o.facts(if (m > 0) (if (m >= 60) "${m / 60} שע׳ ${m % 60} דק׳" else "$m דק׳") else null) }
             fill(d); otherName.text = sided(o.name); otherStory.text = o.overview.ifBlank { d?.text("overview") ?: "" }
             otherLogo.visibility = View.GONE; otherName.visibility = View.VISIBLE
-            val path = d?.let(Nuvio::logo)
-            if (path != null) {
+            val paths = Nuvio.logos(d)
+            if (paths.isNotEmpty()) {
                 val here = kotlinx.coroutines.CompletableDeferred<Boolean>()
-                otherLogo.load(Tmdb.image(path, "w500")) { listener(onSuccess = { _, _ -> here.complete(true) }, onError = { _, _ -> here.complete(false) }) }
+                otherLogo.logo(paths) { here.complete(it) }
                 if (kotlinx.coroutines.withTimeoutOrNull(900) { here.await() } == true) { otherLogo.visibility = View.VISIBLE; otherName.visibility = View.GONE }
             }
             other.animate().alpha(1f).setDuration(260).start()
@@ -546,7 +546,7 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             val d = ready.await() ?: return@launch
             details = d
             if (t.backdrop == null) backdrop.show(d.text("backdrop_path"))
-            Nuvio.logo(d)?.let { path -> logo.load(Tmdb.image(path, "w500")) { listener(onSuccess = { _, _ -> logo.visibility = View.VISIBLE; name.visibility = View.GONE }) } }
+            logo.logo(Nuvio.logos(d)) { if (it) { logo.visibility = View.VISIBLE; name.visibility = View.GONE } }
             if (story.text.isBlank()) story.text = d.text("overview") ?: withContext(Dispatchers.IO) { Tmdb.get("/${t.kind.tmdb}/${t.tmdb}?language=en-US") }?.text("overview") ?: ""
             seasons = d.optJSONArray("seasons")?.objects()?.filter { it.optInt("season_number") > 0 && it.optInt("episode_count") > 0 }?.map { it.optInt("season_number") }?.sorted() ?: emptyList()
             counts = d.optJSONArray("seasons")?.objects()?.associate { it.optInt("season_number") to it.optInt("episode_count") } ?: emptyMap()
