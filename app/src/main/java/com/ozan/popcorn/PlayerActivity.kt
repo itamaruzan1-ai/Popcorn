@@ -51,8 +51,8 @@ class WordsView(c: Context) : TextView(c) {
         face(); gravity = Gravity.CENTER; textAlignment = TEXT_ALIGNMENT_CENTER; textDirection = TEXT_DIRECTION_FIRST_STRONG
         setTextColor(Color.WHITE); setLineSpacing(0f, 1.08f); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
     }
-    /** The usual one is Android's own Hebrew, the one that Nuvio shows too. */
-    fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); else -> android.graphics.Typeface.DEFAULT } }
+    /** The usual one has the shape and the widths of Arial, bold, as on the phone. */
+    fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); "system" -> android.graphics.Typeface.DEFAULT; else -> ResourcesCompat.getFont(context, R.font.liberation_bold) } }
     private var drawing = false
     override fun invalidate() { if (!drawing) super.invalidate() }
     override fun onDraw(c: Canvas) {
