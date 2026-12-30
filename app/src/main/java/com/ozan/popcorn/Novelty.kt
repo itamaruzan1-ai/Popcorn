@@ -95,10 +95,10 @@ object Novelty {
     }
 
     private fun label(d: JSONObject, k: Kind): String? {
-        // "New" is what can already be watched well at home, counted from that day. What is only in the cinemas has no label.
+        // "New" is what can already be watched well at home, counted from that day. What is still only in the cinemas is "soon", as the line under it says.
         if (k.movies) return age(d.text("release_date"))?.let { a ->
             val (out, _, since) = d.optJSONObject("release_dates")?.let(::atHome) ?: Triple(false, null, null)
-            if (a < 0 && !out) "בקרוב" else if (out && a < 400 && (age(since) ?: 999) <= 60) "חדש" else null
+            if (!out && a < 120) "בקרוב" else if (out && a < 400 && (age(since) ?: 999) <= 60) "חדש" else null
         }
         val last = d.optJSONArray("seasons")?.objects()?.mapNotNull { s ->
             val n = s.optInt("season_number"); val a = age(s.text("air_date"))
