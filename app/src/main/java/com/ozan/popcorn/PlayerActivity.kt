@@ -577,7 +577,6 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             "next" -> s.next?.let { s.go(it) }
             "louder" -> loud(android.media.AudioManager.ADJUST_RAISE); "softer" -> loud(android.media.AudioManager.ADJUST_LOWER); "mute" -> loud(android.media.AudioManager.ADJUST_TOGGLE_MUTE)
             "stop" -> finish()
-            else -> if (what.startsWith("seek:")) what.drop(5).toDoubleOrNull()?.let { s.seek(it) }
         }
     }
 
