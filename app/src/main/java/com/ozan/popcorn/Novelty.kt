@@ -60,15 +60,16 @@ object Novelty {
 
     /** From TMDB's list of releases: whether it can already be bought or streamed, and if not, from what day.
      *  Here or in America first; other countries only where these say nothing. */
-    fun atHome(d: JSONObject): Pair<Boolean, String?> {
+    fun atHome(d: JSONObject): Triple<Boolean, String?, String?> {
         val today = LocalDate.now().toString(); val near = ArrayList<String>(); val far = ArrayList<String>()
         for (c in d.optJSONArray("results")?.objects() ?: emptyList()) {
-            val days = c.optJSONArray("release_dates")?.objects()?.filter { it.optInt("type") == 4 }?.mapNotNull { it.text("release_date")?.take(10) } ?: emptyList()
+            val days = c.optJSONArray("release_dates")?.objects()?.filter { it.optInt("type") in 4..5 }?.mapNotNull { it.text("release_date")?.take(10) } ?: emptyList()
             if (c.optString("iso_3166_1") in listOf("IL", "US", "GB")) near += days else far += days
         }
-        if (near.any { it <= today }) return true to null
-        near.minOrNull()?.let { return false to it }
-        return if (far.any { it <= today }) true to null else false to far.minOrNull()
+        near.filter { it <= today }.minOrNull()?.let { return Triple(true, null, it) }
+        near.minOrNull()?.let { return Triple(false, it, null) }
+        far.filter { it <= today }.minOrNull()?.let { return Triple(true, null, it) }
+        return Triple(false, far.minOrNull(), null)
     }
 
     /** "פרק חדש ביום רביעי" */
@@ -94,7 +95,11 @@ object Novelty {
     }
 
     private fun label(d: JSONObject, k: Kind): String? {
-        if (k.movies) return age(d.text("release_date"))?.let { if (it < 0) "בקרוב" else if (it <= 60) "חדש" else null }
+        // "New" is what can already be watched well at home, counted from that day. What is only in the cinemas has no label.
+        if (k.movies) return age(d.text("release_date"))?.let { a ->
+            val (out, _, since) = d.optJSONObject("release_dates")?.let(::atHome) ?: Triple(false, null, null)
+            if (a < 0 && !out) "בקרוב" else if (out && a < 400 && (age(since) ?: 999) <= 60) "חדש" else null
+        }
         val last = d.optJSONArray("seasons")?.objects()?.mapNotNull { s ->
             val n = s.optInt("season_number"); val a = age(s.text("air_date"))
             if (n > 0 && a != null && a >= 0) n to a else null
