@@ -89,8 +89,8 @@ object Tmdb {
     }.flatten()
 
     suspend fun episodes(show: Int, season: Int): List<Episode> {
-        val placeholder = Regex("^(פרק|Episode)\\s*\\d+$")
-        fun JSONObject.real() = text("name")?.takeIf { !placeholder.matches(it) }
+        val placeholder = Regex("^\\s*(עונה\\s*\\d+\\s*[-–—:,.|·]?\\s*)?(פרק|Episode)\\s*\\d+\\s*([-–—:,.|·]+\\s*|$)", RegexOption.IGNORE_CASE)      // the number is written beside the name anyway
+        fun JSONObject.real() = text("name")?.replace(placeholder, "")?.trim()?.takeIf { it.isNotEmpty() }
         val list = get("/tv/$show/season/$season?language=he-IL")?.optJSONArray("episodes")?.objects() ?: return emptyList()
         // No Hebrew name or story: the English one is better than nothing.
         val english = if (list.any { it.real() == null || it.text("overview") == null })
