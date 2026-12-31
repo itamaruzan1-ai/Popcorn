@@ -169,6 +169,8 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         })
         val mine = Store.wanted().filter { it.kind == kind }
         if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it) })
+        val stars = Store.starred().filter { it.kind == kind }
+        if (stars.isNotEmpty()) rows += Row.Shelf("stars", "מועדפים", stars.map { Item.Poster(it) })
         rows += Row.Shelf("filters", "לפי ז׳אנר", Filter.entries.map { Item.Cover("filter:${it.name}", it.title, it.icon, it.tint, covers[kind]?.get(it.name)) })
         val rest = rails.drop(1).map { it.row() }
         rows += rest.take(6)

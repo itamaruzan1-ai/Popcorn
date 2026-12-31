@@ -166,7 +166,10 @@ object Link {
         "addons" -> JSONObject().put("ok", true).put("addons", learn(q))
         "sync" -> {
             q.optJSONArray("spots")?.objects()?.let(Store::merge)
-            JSONObject().put("ok", true).put("time", System.currentTimeMillis()).put("spots", JSONArray(Store.since(q.optLong("since")))).put("now", onMain { Playing.now?.json(false) } ?: JSONObject.NULL)
+            // What is told is gathered first: what came just now isn't sent back.
+            val lists = q.optLong("lists"); val votes = Store.votesSince(lists); val stars = Store.starsSince(lists)
+            Store.mergeLists(q.optJSONArray("votes")?.objects().orEmpty(), q.optJSONArray("stars")?.objects().orEmpty())
+            JSONObject().put("ok", true).put("time", System.currentTimeMillis()).put("spots", JSONArray(Store.since(q.optLong("since")))).put("votes", JSONArray(votes)).put("stars", JSONArray(stars)).put("now", onMain { Playing.now?.json(false) } ?: JSONObject.NULL)
         }
         // The keys of the small remote on the phone.
         "do" -> onMain { Playing.now?.let { p -> p.act(q.optString("act")); p.json(false) } }?.let { JSONObject().put("ok", true).put("now", it) } ?: JSONObject().put("error", "nothing")

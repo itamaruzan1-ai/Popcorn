@@ -10,7 +10,11 @@ enum class Vote(val weight: Double) { liked(1.0), want(0.45), disliked(-1.0) }
 
 /** What you told the app. Every change carries its time, removals too, so that syncing with the phone will only have to compare. */
 object Store {
-    class Entry(val title: Title, val vote: Vote?, val date: Long)
+    /** `came`: when it was heard here; from then on the phones are told. `raw`: the word itself, also one that only the phones use. */
+    class Entry(val title: Title, val vote: Vote?, val date: Long, val came: Long = date, val raw: String = vote?.name ?: "")
+    /** A favorite of the phones. Off: taken away, and that has a time too. */
+    private class Star(val title: Title, val on: Boolean, val date: Long, val came: Long)
+    private val stars = LinkedHashMap<String, Star>()
     data class Recent(val title: Title, val date: Long, val season: Int, val episode: Int)
 
     private lateinit var file: File
@@ -31,8 +35,9 @@ object Store {
         val j = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
         j.optJSONArray("votes")?.objects()?.forEach { o ->
             val t = Title.saved(o.getJSONObject("t"))
-            votes[t.key] = Entry(t, Vote.entries.firstOrNull { it.name == o.optString("v") }, o.optLong("d"))
+            votes[t.key] = Entry(t, Vote.entries.firstOrNull { it.name == o.optString("v") }, o.optLong("d"), o.optLong("c", o.optLong("d")), o.optString("v"))
         }
+        j.optJSONArray("stars")?.objects()?.forEach { o -> val t = Title.saved(o.getJSONObject("t")); stars[t.key] = Star(t, o.optBoolean("on"), o.optLong("d"), o.optLong("c")) }
         j.optJSONArray("seen")?.objects()?.forEach { o ->
             val t = Title.saved(o.getJSONObject("t")); val p = o.getJSONObject("p")
             seen[t.key] = Seen(t, HashMap<String, Long>().apply { p.keys().forEach { put(it, p.optLong(it)) } })
@@ -117,6 +122,27 @@ object Store {
         save()
     }
 
+    @Synchronized fun starred(): List<Title> = stars.values.filter { it.on }.sortedByDescending { it.date }.map { it.title }
+
+    // The lists of the phones and of the TV are one: every change goes with its time, and the later one counts.
+    @Synchronized fun votesSince(date: Long): List<JSONObject> = votes.values.filter { it.came > date && it.title.tmdb > 0 }.map { JSONObject().put("t", it.title.json()).put("v", it.raw).put("d", it.date) }
+    @Synchronized fun starsSince(date: Long): List<JSONObject> = stars.values.filter { it.came > date }.map { JSONObject().put("t", it.title.json()).put("on", it.on).put("d", it.date) }
+    @Synchronized fun mergeLists(v: List<JSONObject>, s: List<JSONObject>) {
+        val now = System.currentTimeMillis(); var any = false
+        for (o in v) {
+            val t = Title.saved(o.optJSONObject("t") ?: continue); val d = o.optLong("d"); val raw = o.optString("v"); val old = votes[t.key]
+            if (t.tmdb == 0 || d > now + 86_400_000 || (old != null && (old.date > d || (old.date == d && (raw.isEmpty() || old.raw.isNotEmpty()))))) continue
+            votes[t.key] = Entry(t, Vote.entries.firstOrNull { it.name == raw }, d, now, raw); any = true
+        }
+        if (any) stamp++
+        for (o in s) {
+            val t = Title.saved(o.optJSONObject("t") ?: continue); val d = o.optLong("d"); val on = o.optBoolean("on"); val old = stars[t.key]
+            if (t.tmdb == 0 || d > now + 86_400_000 || (old != null && (old.date > d || (old.date == d && (!on || old.on))))) continue
+            stars[t.key] = Star(t, on, d, now); any = true
+        }
+        if (any) save()
+    }
+
     @Synchronized fun opened(t: Title, e: Episode?) {
         val before = recent[t.key]
         recent[t.key] = Recent(t.copy(place = null, reason = null), System.currentTimeMillis(), e?.season ?: before?.season ?: 0, e?.number ?: before?.episode ?: 0)
@@ -126,7 +152,8 @@ object Store {
 
     private fun save() {
         val j = JSONObject()
-            .put("votes", JSONArray(votes.values.map { JSONObject().put("t", it.title.json()).put("v", it.vote?.name ?: "").put("d", it.date) }))
+            .put("votes", JSONArray(votes.values.map { JSONObject().put("t", it.title.json()).put("v", it.raw).put("d", it.date).put("c", it.came) }))
+            .put("stars", JSONArray(stars.values.map { JSONObject().put("t", it.title.json()).put("on", it.on).put("d", it.date).put("c", it.came) }))
             .put("recent", JSONArray(recent.values.map { JSONObject().put("t", it.title.json()).put("d", it.date).put("s", it.season).put("e", it.episode) }))
             .put("seen", JSONArray(seen.values.map { s -> JSONObject().put("t", s.title.json()).put("p", JSONObject().apply { s.parts.forEach { (k, v) -> put(k, v) } }) }))
             .put("spots", JSONArray(watched.values.flatMap { w -> w.parts.map { json(w.title, it.key, it.value) } }.sortedByDescending { it.optLong("d") }.take(600)))
