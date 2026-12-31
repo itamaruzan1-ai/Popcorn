@@ -572,6 +572,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     override fun act(what: String) {
         val s = sitting ?: return
         val sound = getSystemService(android.media.AudioManager::class.java); fun loud(d: Int) = sound.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, d, android.media.AudioManager.FLAG_SHOW_UI)
+        // "at:1234.5": the bar on the phone was pulled there.
+        if (what.startsWith("at:")) { what.drop(3).toDoubleOrNull()?.let { s.seek(it.coerceIn(0.0, maxOf(0.0, s.length - 2))) }; return }
         when (what) {
             "play" -> s.player.play(); "pause" -> s.player.pause()
             "back" -> s.seek(s.time - 10); "forward" -> s.seek(s.time + 10)

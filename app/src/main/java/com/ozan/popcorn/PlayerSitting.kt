@@ -345,6 +345,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         val k = source?.kind ?: return
         if (net == Line.WEAK && buffered - time > 45) { net = Line.FINE; patient.seconds = 0; ui.changed() }
         if (++measured < 8 || now - told < 10_000) return
+        // With much ahead the film takes only what it needs: that says nothing about what could come, and a film in 1080p would then forbid every 4K.
+        if (buffered - time > 15 && speed < (Prefs.carries(k) ?: Double.MAX_VALUE)) return
         told = now; Prefs.carried(Prefs.carries(k)?.let { it * 0.6 + speed * 0.4 } ?: speed, k)
     }
 

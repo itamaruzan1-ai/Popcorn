@@ -145,8 +145,8 @@ object Prefs {
     fun lead(israeli: Boolean, tv: Boolean): AddonKind = AddonKind.entries.firstOrNull { it.name == text("lead.${if (israeli) "il" else "abroad"}.${if (tv) "tv" else "movie"}", "") }
         ?: if (israeli) AddonKind.telegram else AddonKind.collector
     fun rule(t: Title) = SourceRule.entries.firstOrNull { it.name == text("rule.${t.key}", "") } ?: SourceRule.auto
-    fun carries(k: AddonKind): Double? = if (System.currentTimeMillis() - d.getLong("carries.$k.at", 0) < 86_400_000) d.getFloat("carries.$k", 0f).toDouble().takeIf { it > 0 } else null
-    fun carried(v: Double, k: AddonKind) = d.edit().putFloat("carries.$k", v.toFloat()).putLong("carries.$k.at", System.currentTimeMillis()).apply()
+    fun carries(k: AddonKind): Double? = if (System.currentTimeMillis() - d.getLong("carries2.$k.at", 0) < 14_400_000) d.getFloat("carries2.$k", 0f).toDouble().takeIf { it > 0 } else null
+    fun carried(v: Double, k: AddonKind) = d.edit().putFloat("carries2.$k", v.toFloat()).putLong("carries2.$k.at", System.currentTimeMillis()).apply()
 
     /** The same choices as on the phone, when it sends them. */
     fun take(j: JSONObject) = j.keys().forEach { k ->
