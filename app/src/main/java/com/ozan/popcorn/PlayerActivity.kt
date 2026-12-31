@@ -500,6 +500,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             if (s.isDubbed) entry("חזרה לשמע המקורי") { closeQuietly(); s.playUndubbed() } else s.dubbed?.let { d -> entry("דיבוב לעברית", listOfNotNull(d.facts.quality, d.addon).joinToString(" · ")) { closeQuietly(); s.playDubbed() } }
             // One track that doesn't say its language, in a dubbed file: the line above says it all.
             if (!(s.isDubbed && s.sounds.size == 1 && unsaid(s.sounds[0]))) s.sounds.forEachIndexed { i, t -> entry(if (!unsaid(t)) Tongue.name(t.language) else if (s.sounds.size == 1) "פס הקול של הסרטון" else "פס קול ${i + 1}", t.name, t.on) { s.pick(t, true) } }
+            if (s.mayBeForeign) entry("שומעים שפה אחרת?", "מעבר למקור אחר, וזה לא ייבחר שוב לבד") { closeQuietly(); s.heardForeign() }
             val v = Voice.of(Voice.closed)
             entry("סנכרון: ${Voice.said(v)}", "שומעים אחרי שרואים? ימינה. לפני? שמאלה", turn = { Voice.put(v + it * Voice.STEP, Voice.closed) }) { Voice.put(0, Voice.closed); refill() }
         }

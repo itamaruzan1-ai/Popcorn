@@ -25,7 +25,7 @@ data class Facts(val lines: Int, val hdr: String?, val codec: String?, val sound
         private val written = r("""\b(hebrew|heb|english|eng|russian|rus|arabic)[ .-]?sub[a-z]*""")
         private val flags = mapOf("🇷🇺" to "ru", "🇬🇧" to "en", "🇺🇸" to "en", "🇦🇺" to "en", "🇨🇦" to "en", "🇫🇷" to "fr", "🇮🇹" to "it", "🇪🇸" to "es", "🇲🇽" to "es", "🇩🇪" to "de", "🇵🇱" to "pl", "🇧🇷" to "pt", "🇵🇹" to "pt",
             "🇮🇳" to "hi", "🇺🇦" to "uk", "🇮🇱" to "he", "🇯🇵" to "ja", "🇰🇷" to "ko", "🇨🇳" to "zh", "🇹🇼" to "zh", "🇹🇷" to "tr", "🇸🇦" to "ar", "🇨🇿" to "cs", "🇭🇺" to "hu")
-        private val named = listOf("russian|rus" to "ru", "english|eng" to "en", "french|truefrench|vff|vfq|vostfr" to "fr", "italian|ita" to "it", "spanish|castellano|latino|esp" to "es", "german|ger" to "de",
+        private val named = listOf("russian|rus|1x ?bet|lost ?film|hd ?rezka|rezka|new ?studio|ru ?dub|jaskier|alex ?film|cold ?film|baibako|kubik v kube|red ?head ?sound|le-?production|tvshows ?studio|idea ?film|kerob|mvo|dvo|megapeer|rutor|rutracker|kinozal|nnm-?club|selezen|seriya|d[ab] rus|dub ?rus" to "ru", "english|eng" to "en", "french|truefrench|vff|vfq|vostfr" to "fr", "italian|ita" to "it", "spanish|castellano|latino|esp" to "es", "german|ger" to "de",
             "polish|dubbing pl|lektor" to "pl", "hindi|tamil|telugu" to "hi", "ukrainian|ukr" to "uk", "hebrew|heb" to "he", "japanese|jpn" to "ja", "korean|kor" to "ko", "turkish|tur" to "tr", "portuguese|dublado" to "pt")
             .map { r("\\b(${it.first})\\b") to it.second }
         private val cyrillic = Regex("[\u0400-\u04FF]{3}"); private val several = r("""\b(multi|dual)([ ._-]?audio)?\b""")

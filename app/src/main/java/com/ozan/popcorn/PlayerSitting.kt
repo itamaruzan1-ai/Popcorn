@@ -296,7 +296,17 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
     private fun wanted(s: Source) = s.facts.dub && (hand?.second == true || (Prefs.smart && Prefs.rule(title) == SourceRule.dub))
     /** Its own text says that it has only another language. */
-    private fun otherSound(s: Source) = Prefs.original && !wanted(s) && original.isNotEmpty() && s.facts.tongues.isNotEmpty() && original !in s.facts.tongues && "*" !in s.facts.tongues
+    /** Files that say nothing of their language, or say it wrong, and were heard to speak another one. */
+    private fun mark(s: Source) = s.hash ?: (s.file + "|" + (s.bytes ?: 0))
+    val mayBeForeign get() = source != null && !isDubbed && original.isNotEmpty()
+    /** "This isn't the language it says": never again by itself, and now the next one, from the same minute. */
+    fun heardForeign() {
+        val s = source ?: return
+        Prefs.put("wrongSound", (Prefs.wrongSound + mark(s)).takeLast(300).joinToString("\n")); failed += s.id
+        val n = Step.plan(Addons.usable.map { it.address to it.kind }, SourceRule.auto, Prefs.lead(israeli, series), Prefs.smart, null).firstNotNullOfOrNull { pick(it, dubs = false) } ?: return ui.say("לא נמצא מקור אחר עם השמע המקורי. אפשר לבחור ב״מקורות״")
+        take(n); way = "עובר למקור אחר עם השמע המקורי…"; ui.changed()
+    }
+    private fun otherSound(s: Source) = (original.isNotEmpty() && mark(s) in Prefs.wrongSound) || Prefs.original && !wanted(s) && original.isNotEmpty() && s.facts.tongues.isNotEmpty() && original !in s.facts.tongues && "*" !in s.facts.tongues
 
     /** The next source to play, or none as long as it is worth waiting for a better add-on. */
     private fun best(): Source? {

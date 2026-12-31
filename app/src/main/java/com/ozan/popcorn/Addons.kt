@@ -130,6 +130,7 @@ object Prefs {
     val jump get() = number("jump", 10)
     val next get() = flag("autoNext", true)
     val original get() = flag("originalSound", true)
+    val wrongSound get() = text("wrongSound", "").split("\n").filter { it.isNotEmpty() }
     val sync get() = flag("autoSync", true)
     val smart get() = flag("smartSources", true)
     val patience get() = number("smartWait", 8)
