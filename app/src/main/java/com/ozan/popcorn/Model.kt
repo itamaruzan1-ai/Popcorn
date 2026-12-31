@@ -18,6 +18,8 @@ data class Title(
     val date: String? = null,
 ) {
     val key get() = "${kind.id}:$tmdb"
+    /** Suggested here at all? Not what has no name that can be read here, and not what is watched only in China. The search still finds them. */
+    val close get() = israeli || hebrew.containsMatchIn(name) || (name.none { it.isLetter() && !latin.matches(it.toString()) } && (language !in setOf("zh", "cn") || votes >= 500))
     /** Pulled toward the average when only a few people voted. */
     val quality get() = (votes * rating + 300 * 6.4) / (votes + 300)
 
@@ -27,6 +29,7 @@ data class Title(
 
     companion object {
         private val hebrew = Regex("\\p{InHebrew}")
+        private val latin = Regex("\\p{IsLatin}")
 
         fun of(d: JSONObject, given: Kind? = null): Title? {
             val kind = given ?: when (d.optString("media_type")) { "movie" -> Kind.MOVIE; "tv" -> Kind.SERIES; else -> return null }

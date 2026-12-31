@@ -53,7 +53,8 @@ object Tmdb {
     }
 
     suspend fun list(path: String, kind: Kind? = null): List<Title> =
-        get(path + (if ('?' in path) "&" else "?") + "language=he-IL")?.optJSONArray("results")?.objects()?.mapNotNull { Title.of(it, kind) } ?: emptyList()
+        get(path + (if ('?' in path) "&" else "?") + "language=he-IL")?.optJSONArray("results")?.objects()?.mapNotNull { Title.of(it, kind) }
+            ?.filter { path.startsWith("/search") || it.close } ?: emptyList()
 
     suspend fun discover(kind: Kind, query: String, page: Int = 1): List<Title> =
         list("/discover/${kind.tmdb}?include_adult=false&page=$page&" + query.replace("|", "%7C"), kind)

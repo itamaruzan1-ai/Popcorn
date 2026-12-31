@@ -25,7 +25,7 @@ object Discovery {
 
     suspend fun logos(): Map<String, String?> = Catalog.hubs.associate { it.id to lookup(it.id, Kind.MOVIE).second }
 
-    suspend fun hot(k: Kind) = Tmdb.list("/trending/${k.tmdb}/day", k).take(10)
+    suspend fun hot(k: Kind) = (1..2).toList().pmap { Tmdb.list("/trending/${k.tmdb}/day?page=$it", k) }.flatten().distinctBy { it.key }.take(10)
 
     /** "מקום 1 ב-Apple TV", out of the published rankings that are here anyway. */
     fun rank(t: Title): String? = Catalog.services.entries.filter { it.value.chart != null }.mapNotNull { (id, s) ->
