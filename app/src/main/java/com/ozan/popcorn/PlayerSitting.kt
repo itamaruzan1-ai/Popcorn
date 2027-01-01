@@ -123,6 +123,12 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     var outer: List<OuterWords> = emptyList(); private set
     var picked: OuterWords? = null; private set
     var next: Episode? = null; private set
+    private var spans: List<Skips.Span> = emptyList(); private var spansAsked = false; private var passed: Skips.Span? = null
+    /** The opening that is on now, and can be skipped. */
+    var skip: Skips.Span? = null; private set
+    val credits: Double? get() = spans.firstOrNull { it.part == Skips.Part.CREDITS }?.from
+    fun skipIt() { val s = skip ?: return; passed = s; skip = null; seek(s.to) }
+    fun letItBe() { passed = skip; skip = null }
     var delay = 0.0; private set
     var synced = false; private set
     var waiting = true; private set
@@ -222,6 +228,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         translator?.cancel(); translating = null; untranslated = null; wants = false; halfway = null; weighing?.cancel(); poor = null; asksDone = false; ui.suggest(null)
         if (hand == null && Prefs.rule(title) == SourceRule.auto) Liked.mark(title)?.let { m -> Addons.usable.firstOrNull { it.name == m.addon }?.let { hand = it.address to m.dub } }
         tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); files.clear(); searching?.cancel(); compared = 0; lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
+        spans = emptyList(); spansAsked = false; passed = null; skip = null
         ui.changed()
         // From the phone: it plays there already, so it can start here at once. The rest is looked for meanwhile.
         if (sent != null) {
@@ -579,6 +586,9 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         if (stage != Stage.ON) return
         val t = time
         if (picked != null) { val w = Words.at(t - delay, cues); if (w != said) { said = w; ui.words(w) } }
+        val ep = episode
+        if (!spansAsked && series && ep != null && length > 300 && details != null && Prefs.flag("skipIntro", true)) { spansAsked = true; scope.launch { val l = Skips.of(title, ep, title.imdb(details), length); if (episode == ep) spans = l } }
+        skip = spans.firstOrNull { it.part != Skips.Part.CREDITS && it !== passed && t >= it.from && t < it.to - 2 }
         val n = next
         if (!warmed && Prefs.next && n != null && length > 300 && length - t < 150) { warmed = true; Addons.warm(title.kind.id, numbers(n)) }
         if (!paused && !waiting && now - saved > 5000) { val old = saved / 30_000; saved = now; Store.put(title, episode, t, length, saved / 30_000 != old) }

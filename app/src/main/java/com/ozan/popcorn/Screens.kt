@@ -65,44 +65,59 @@ class Waiting(a: Context) : FrameLayout(a) {
 
 // MARK: - home
 
-class HomeScreen(a: MainActivity) : Screen(a), Actions {
+/** What the pages with shelves share: the trailer that plays in the card one stands on. */
+abstract class Shelves(a: MainActivity) : Screen(a), Actions {
+    protected val teaser = Teaser(a, scope)
+    override fun reached(item: Item.Card, card: StretchView) = teaser.want(item.title, place = {
+        if (!card.isAttachedToWindow || card.open < 1f || a.top !== this) null else {
+            val p = IntArray(2); card.getLocationInWindow(p); val q = IntArray(2); view.getLocationInWindow(q)
+            android.graphics.RectF(0f, 0f, card.width.toFloat(), card.height.toFloat()).apply { offset((p[0] - q[0]).toFloat(), (p[1] - q[1]).toFloat()) }
+        }
+    }, say = card::film)
+    override fun left(item: Item.Card) = teaser.stop()
+    override fun covered() = teaser.close()
+    override fun hidden() = teaser.close()
+}
+
+class HomeScreen(a: MainActivity) : Shelves(a) {
     private var kind = Kind.MOVIE
     private var rails: List<Rail> = emptyList()
     private var logos: Map<String, String?> = emptyMap()
     private var covers: Map<Kind, Map<String, String?>> = emptyMap()
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
-    private val backdrop = Backdrop(a, "w1280")
-    private val above = a.label(13f, CREAM, R.font.rubik_bold).apply { visibility = View.GONE }
-    private val name = a.label(34f, CREAM, R.font.rubik_black)
-    private val meta = a.label(14f, CORN, R.font.rubik_medium)
-    private val story = a.label(14f, DIM, lines = 3).apply { setLineSpacing(0f, 1.12f) }
     private val waiting = Waiting(a)
     private val kinds = Halves(a, ::choose)
+    private val board = Billboard(a, scope, ::quickPlay, ::title)
+    private val head = Row.Custom("board", board)
     private var loading: Job? = null
-    private var look: Job? = null
+    private val bar = FrameLayout(a).apply {
+        clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(14), dp(48), dp(8)); setBackgroundColor(NIGHT)
+        addView(a.sign("הגדרות", R.drawable.ic_settings) { a.push(SetupScreen(a)) }, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.START or Gravity.CENTER_VERTICAL))
+        addView(LinearLayout(a).apply {
+            gravity = Gravity.CENTER_VERTICAL; clipChildren = false
+            addView(a.sign("חיפוש", R.drawable.ic_search) { a.push(SearchScreen(a)) }, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(4) })
+            addView(kinds, LinearLayout.LayoutParams(WRAP, dp(40)))
+            addView(a.tab("הרשימה שלי") { a.push(MineScreen(a)) }, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginStart = dp(4) })
+        }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        addView(ImageView(a).apply { setImageResource(R.drawable.bucket_small) }, FrameLayout.LayoutParams(dp(31), dp(38), Gravity.END or Gravity.CENTER_VERTICAL))
+    }
 
     override val view = FrameLayout(a).apply {
-        addView(backdrop, FrameLayout.LayoutParams(dp(700), dp(394), Gravity.TOP or Gravity.LEFT))
-        addView(View(a).apply { background = Glow(null, 0.8f) }, FrameLayout.LayoutParams(MATCH, MATCH))
-        addView(LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL; setPaddingRelative(dp(48), dp(74), 0, 0)
-            addView(above, LinearLayout.LayoutParams(dp(520), WRAP)); addView(name, LinearLayout.LayoutParams(dp(520), WRAP)); addView(meta, LinearLayout.LayoutParams(dp(520), WRAP).apply { topMargin = dp(4) })
-            addView(story, LinearLayout.LayoutParams(dp(470), WRAP).apply { topMargin = dp(6) })
-        }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.START))
-        addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(224) })
-        addView(LinearLayout(a).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(20), dp(48), dp(12)); clipChildren = false; clipToPadding = false
-            addView(ImageView(a).apply { setImageResource(R.drawable.bucket_small) }, LinearLayout.LayoutParams(dp(34), dp(42)).apply { marginEnd = dp(8) })
-            addView(a.label(20f, CREAM, R.font.rubik_black).apply { text = "פופקורן" }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(26) })
-            addView(kinds, LinearLayout.LayoutParams(WRAP, dp(46)))
-            addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))
-            layoutTransition = android.animation.LayoutTransition().apply { enableTransitionType(android.animation.LayoutTransition.CHANGING); setDuration(140) }
-            listOf(a.sign("חיפוש", R.drawable.ic_search) { a.push(SearchScreen(a)) }, a.sign("הרשימה שלי", R.drawable.ic_bookmark) { a.push(MineScreen(a)) }, a.sign("הגדרות", R.drawable.ic_settings) { a.push(SetupScreen(a)) })
-                .forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(46)).apply { marginStart = dp(6) }) }
-        }, FrameLayout.LayoutParams(MATCH, WRAP))
+        addView(teaser, FrameLayout.LayoutParams(dp(BROAD), dp(TALL)))
+        addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(TOP) })
+        addView(bar, FrameLayout.LayoutParams(MATCH, dp(TOP)))
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
+    init {
+        // The trailer of the great picture, while one stands on its keys.
+        board.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            fun inside(v: View?): Boolean { var x: View? = v; while (x != null) { if (x === board) return true; x = x.parent as? View }; return false }
+            val was = inside(old); val now = inside(new)
+            if (now && !was) lift() else if (was && !now) teaser.stop()
+        }
+    }
+    private fun lift() { board.title?.let { t -> teaser.want(t, 1600, { if (a.top === this && grid.selectedPosition <= 0) board.place(view) else null }, board::film) } }
 
     override fun shown(first: Boolean) {
         if (!first) { build(); refresh(); return }
@@ -150,8 +165,7 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
                             val israeli = withContext(Dispatchers.IO) { Discovery.israeliCover(k) }
                             if (israeli != null && found.isNotEmpty()) { covers = covers + (k to found + (Filter.israeli.name to israeli)); if (k == kind) build() }
                         }
-                        if (a.top === this@HomeScreen && (fresh || a.currentFocus == null)) grid.requestFocus()
-                        if (fresh) list.first().items.firstOrNull()?.let(::hero)
+                        if (a.top === this@HomeScreen && (fresh || a.currentFocus == null)) { grid.requestFocus(); grid.post { if (grid.selectedPosition <= 0) board.take() } }
                     }
                 }
             }
@@ -160,46 +174,35 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
 
     private fun build() {
         if (rails.isEmpty()) return
-        val rows = arrayListOf<Row>(rails.first().row())
-        rows += Row.Shelf("hubs", "שירותי הסטרימינג", Catalog.hubs.map { Item.Tile("hub:${it.id}", ltr(it.title), it.tint, logos[it.id], true) })
+        // Another one of the first every few hours, and not what was seen already.
+        if (board.title?.kind != kind) rails.first().items.take(8).filter { it.backdrop != null }.let { l -> l.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked }.ifEmpty { l } }
+            .let { l -> if (l.isNotEmpty()) { board.show(l[((System.currentTimeMillis() / 10_800_000) % l.size).toInt()]); if (board.hasFocus()) lift() } }
+        val rows = arrayListOf<Row>(head)
         val recent = Store.recents().filter { it.title.kind == kind && !(kind.movies && Store.isSeen(it.title)) }.take(20)
         if (recent.isNotEmpty()) rows += Row.Shelf("recent", "המשך צפייה", recent.map {
-            Item.Wide(it.title, Store.reached(it.title, it.season, it.episode)?.takeIf { s -> s.at > 20 && s.share < Store.ENOUGH }?.let { s -> (if (it.season > 0) "ע${it.season} פ${it.episode} · " else "") + "נשארו ${maxOf(1, ((s.length - s.at) / 60).toInt())} דק׳" }
-                ?: if (it.season > 0) "עונה ${it.season} · פרק ${it.episode}" else listOfNotNull(it.title.year?.toString(), it.title.genreLine().ifEmpty { null }).joinToString(" · "))
+            val s = Store.reached(it.title, it.season, it.episode)?.takeIf { s -> s.at > 20 && s.share < Store.ENOUGH }
+            Item.Card(it.title.copy(place = null), share = s?.share?.toFloat()?.coerceAtLeast(0.03f) ?: 0f, line = listOfNotNull(if (it.season > 0) "עונה ${it.season} פרק ${it.episode}" else null,
+                s?.let { s -> "נשארו ${maxOf(1, ((s.length - s.at) / 60).toInt())} דק׳" }).joinToString("  •  ").ifEmpty { null })
         })
+        rows += rails.first().row()
+        rows += Row.Shelf("hubs", "שירותי הסטרימינג", Catalog.hubs.map { Item.Tile("hub:${it.id}", ltr(it.title), it.tint, logos[it.id], true) })
         val mine = Store.wanted().filter { it.kind == kind }
-        if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Poster(it) })
+        if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Card(it.copy(place = null)) })
         val stars = Store.starred().filter { it.kind == kind }
-        if (stars.isNotEmpty()) rows += Row.Shelf("stars", "מועדפים", stars.map { Item.Poster(it) })
+        if (stars.isNotEmpty()) rows += Row.Shelf("stars", "מועדפים", stars.map { Item.Card(it.copy(place = null)) })
         rows += Row.Shelf("filters", "לפי ז׳אנר", Filter.entries.map { Item.Cover("filter:${it.name}", it.title, it.icon, it.tint, covers[kind]?.get(it.name)) })
         val rest = rails.drop(1).map { it.row() }
         rows += rest.take(6)
         val seen = Store.allSeen().filter { it.kind == kind }.take(20)
-        if (seen.isNotEmpty()) rows += Row.Shelf("watched", "נצפו לאחרונה", seen.map { Item.Poster(it) })
+        if (seen.isNotEmpty()) rows += Row.Shelf("watched", "נצפו לאחרונה", seen.map { Item.Card(it.copy(place = null)) })
         rows += rest.drop(6)
         adapter.submit(rows)
     }
 
-    private fun hero(t: Title) {
-        name.text = sided(t.name); meta.text = t.facts(t.reason); story.text = t.overview
-        backdrop.show(t.backdrop)
-        front = t; say("")
-        Novelty.look(t) { if (front === t) say(it.line) }
-    }
-    private var front: Title? = null
-    private fun say(line: String) { above.text = line; above.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE; story.maxLines = if (line.isEmpty()) 3 else 2 }
-
-    override fun focus(item: Item) {
-        look?.cancel()
-        // A quick walk along the shelf doesn't load every picture on the way.
-        val t = item.title() ?: return
-        look = scope.launch { delay(180); hero(t) }
-    }
     override fun hold(item: Item) { item.title()?.let(::quickPlay) ?: click(item) }
     override fun click(item: Item) {
         when {
-            item is Item.Poster -> title(item.title)
-            item is Item.Wide -> title(item.title)
+            item.title() != null -> title(item.title()!!)
             item.id.startsWith("hub:") -> a.openHub(Catalog.hub(item.id.drop(4)), kind)
             item.id == "filter:israeli" -> a.push(ShelvesScreen(a, "ישראלי", kind))
             item.id == "filter:dubbed" -> a.push(ShelvesScreen(a, "מדובבים", kind, "אוסף את המדובבים…", { Discovery.dubbed(it) }, true))
@@ -207,14 +210,15 @@ class HomeScreen(a: MainActivity) : Screen(a), Actions {
         }
     }
     override fun back(): Boolean {
-        if (grid.hasFocus() && grid.selectedPosition > 0) { grid.selectedPosition = 0; return true }
+        if (grid.hasFocus() && grid.selectedPosition > 0) { grid.selectedPosition = 0; grid.post { board.take() }; return true }
         return false
     }
+    private companion object { const val TOP = 62 }
 }
 
 // MARK: - a service, a brand
 
-class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?, private var kind: Kind) : Screen(a), Actions {
+class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?, private var kind: Kind) : Shelves(a) {
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
     private val waiting = Waiting(a)
@@ -226,7 +230,8 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
     private val mark = ImageView(a).apply { scaleType = ImageView.ScaleType.FIT_START }
 
     override val view = FrameLayout(a).apply {
-        addView(View(a).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(hub.tint, NIGHT)) }, FrameLayout.LayoutParams(MATCH, dp(420)))
+        addView(View(a).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(hub.tint, NIGHT, NIGHT)) }, FrameLayout.LayoutParams(MATCH, dp(420)))
+        addView(teaser, FrameLayout.LayoutParams(dp(BROAD), dp(TALL)))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(84) })
         addView(LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(24), dp(48), dp(12)); clipChildren = false; clipToPadding = false
@@ -272,22 +277,23 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
         adapter.submit(rows)
     }
 
-    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) else click(item) }
+    override fun hold(item: Item) { item.title()?.let(::quickPlay) ?: click(item) }
     override fun click(item: Item) {
-        if (item is Item.Poster) title(item.title)
-        else hub.brands.firstOrNull { "brand:${it.id}" == item.id }?.let { a.push(HubScreen(a, hub, it, if (it.source(kind) == null) kind.other else kind)) }
+        item.title()?.let { return title(it) }
+        hub.brands.firstOrNull { "brand:${it.id}" == item.id }?.let { a.push(HubScreen(a, hub, it, if (it.source(kind) == null) kind.other else kind)) }
     }
     override fun back(): Boolean { if (grid.hasFocus() && grid.selectedPosition > 0) { grid.selectedPosition = 0; return true }; return false }
 }
 
 /** The Israeli page. */
-class ShelvesScreen(a: MainActivity, private val name: String, private val kind: Kind, private val saying: String = "אוסף את מה שישראל רואה…", private val get: suspend (Kind) -> List<Rail> = { Israel.rails(it) }, override val door: Boolean? = false) : Screen(a), Actions {
+class ShelvesScreen(a: MainActivity, private val name: String, private val kind: Kind, private val saying: String = "אוסף את מה שישראל רואה…", private val get: suspend (Kind) -> List<Rail> = { Israel.rails(it) }, override val door: Boolean? = false) : Shelves(a) {
     private var rails: List<Rail> = emptyList()
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
     private val waiting = Waiting(a)
     override val view = FrameLayout(a).apply {
         addView(a.label(28f, CREAM, R.font.rubik_black).apply { text = "$name · ${kind.title}"; setPadding(dp(48), dp(28), dp(48), 0) }, FrameLayout.LayoutParams(MATCH, WRAP))
+        addView(teaser, FrameLayout.LayoutParams(dp(BROAD), dp(TALL)))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(80) })
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
@@ -300,32 +306,33 @@ class ShelvesScreen(a: MainActivity, private val name: String, private val kind:
             waiting.gone(); adapter.submit(rails.map { it.row() }); grid.requestFocus()
         }
     }
-    override fun click(item: Item) { if (item is Item.Poster) title(item.title) }
-    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) }
+    override fun click(item: Item) { item.title()?.let(::title) }
+    override fun hold(item: Item) { item.title()?.let(::quickPlay) }
 }
 
 /** Your own list, and what you liked. */
-class MineScreen(a: MainActivity) : Screen(a), Actions {
+class MineScreen(a: MainActivity) : Shelves(a) {
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
     private val waiting = Waiting(a)
     override val view = FrameLayout(a).apply {
         addView(a.label(28f, CREAM, R.font.rubik_black).apply { text = "הרשימה שלי"; setPadding(dp(48), dp(28), dp(48), 0) }, FrameLayout.LayoutParams(MATCH, WRAP))
+        addView(teaser, FrameLayout.LayoutParams(dp(BROAD), dp(TALL)))
         addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(80) })
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
     override fun shown(first: Boolean) {
         val e = Store.entries().sortedByDescending { it.date }
         val rows = listOf(Triple("רוצה לראות", Vote.want, "want"), Triple("אהבתי", Vote.liked, "liked"), Triple("לא בשבילי", Vote.disliked, "no")).flatMap { (t, v, id) ->
-            Kind.entries.mapNotNull { k -> e.filter { it.vote == v && it.title.kind == k }.map { Item.Poster(it.title) }.takeIf { it.isNotEmpty() }?.let { Row.Shelf("$id-${k.id}", "$t · ${k.title}", it) } }
+            Kind.entries.mapNotNull { k -> e.filter { it.vote == v && it.title.kind == k }.map { Item.Card(it.title) }.takeIf { it.isNotEmpty() }?.let { Row.Shelf("$id-${k.id}", "$t · ${k.title}", it) } }
         }.toMutableList()
         val seen = Store.allSeen()
-        rows += Kind.entries.mapNotNull { k -> seen.filter { it.kind == k }.take(60).map { Item.Poster(it) }.takeIf { it.isNotEmpty() }?.let { Row.Shelf("seen-${k.id}", "ראיתי · ${k.title}", it) } }
+        rows += Kind.entries.mapNotNull { k -> seen.filter { it.kind == k }.take(60).map { Item.Card(it) }.takeIf { it.isNotEmpty() }?.let { Row.Shelf("seen-${k.id}", "ראיתי · ${k.title}", it) } }
         adapter.submit(rows)
         if (rows.isEmpty()) waiting.nothing("הרשימה עוד ריקה.\nבעמוד של סרט או סדרה בוחרים \"לרשימה\" או \"אהבתי\".") else { waiting.gone(); if (first || !grid.hasFocus()) grid.requestFocus() }
     }
-    override fun click(item: Item) { if (item is Item.Poster) title(item.title) }
-    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) }
+    override fun click(item: Item) { item.title()?.let(::title) }
+    override fun hold(item: Item) { item.title()?.let(::quickPlay) }
 }
 
 // MARK: - grids

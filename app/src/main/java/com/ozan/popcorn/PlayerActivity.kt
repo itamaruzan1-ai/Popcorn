@@ -121,7 +121,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var following: TextView
     private lateinit var facts: TextView
     private lateinit var toast: TextView
-    private lateinit var soon: TextView
+    private lateinit var soon: TextView; private lateinit var ahead: TextView
     private lateinit var better: TextView           // "should it be translated?"
     private lateinit var spin: View
     private lateinit var line2: TextView
@@ -194,12 +194,12 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         words = WordsView(this)
         spin = android.widget.ProgressBar(this).apply { visibility = View.GONE; indeterminateTintList = android.content.res.ColorStateList.valueOf(CORN) }
         root.addView(spin, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
-        line2 = label(16f, CREAM, R.font.rubik_medium).apply { visibility = View.GONE; background = rounded(0xCC200F33.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        line2 = label(16f, CREAM, R.font.rubik_medium).apply { visibility = View.GONE; background = rounded(0xCC17171A.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)) }
         root.addView(line2, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER).apply { topMargin = dp(64) })
 
         cover = FrameLayout(this).apply { setBackgroundColor(NIGHT) }
         backdrop = Backdrop(this, "w1280"); cover.addView(backdrop, FrameLayout.LayoutParams(MATCH, MATCH))
-        cover.addView(View(this).apply { setBackgroundColor(0xB812021E.toInt()); }, FrameLayout.LayoutParams(MATCH, MATCH)); cover.addView(View(this).apply { background = Glow(null, 0.6f) }, FrameLayout.LayoutParams(MATCH, MATCH))
+        cover.addView(View(this).apply { setBackgroundColor(0xB8000000.toInt()); }, FrameLayout.LayoutParams(MATCH, MATCH)); cover.addView(View(this).apply { background = Glow(null, 0.6f) }, FrameLayout.LayoutParams(MATCH, MATCH))
         logo = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER; visibility = View.GONE }
         kettle = KettleView(this, true); cover.addView(kettle, FrameLayout.LayoutParams(MATCH, MATCH))
         name = label(38f, CREAM, R.font.rubik_black).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
@@ -240,7 +240,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         }
         root.addView(keys, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
         // The scene over the time line, while it moves.
-        sceneArt = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF1A0B2B.toInt()); roundCorners(dp(10)); foreground = rounded(Color.TRANSPARENT, dp(10).toFloat(), dp(2), 0xE6FFFFFF.toInt()) }
+        sceneArt = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF121214.toInt()); roundCorners(dp(10)); foreground = rounded(Color.TRANSPARENT, dp(10).toFloat(), dp(2), 0xE6FFFFFF.toInt()) }
         sceneTime = label(17f, CREAM, R.font.rubik_bold).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK) }
         scene = FrameLayout(this).apply { visibility = View.GONE; clipChildren = false; addView(sceneArt, FrameLayout.LayoutParams(dp(224), dp(126))); addView(sceneTime, FrameLayout.LayoutParams(dp(224), WRAP, Gravity.BOTTOM)) }
         root.addView(scene, FrameLayout.LayoutParams(dp(224), dp(152), Gravity.TOP or Gravity.LEFT))
@@ -248,15 +248,17 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
 
         soon = pill("") { sitting?.next?.let { n -> sitting?.go(n) } }.apply { visibility = View.GONE; isFocusable = false; icon(R.drawable.ic_next); setTextColor(NIGHT); background = rounded(CREAM, dp(19).toFloat()) }
         root.addView(soon, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(48), 0, dp(48), dp(96)) })
+        ahead = pill("") { sitting?.skipIt() }.apply { visibility = View.GONE; isFocusable = false; setPadding(dp(26), 0, dp(26), 0); setTextColor(NIGHT); background = rounded(CREAM, dp(21).toFloat()) }
+        root.addView(ahead, FrameLayout.LayoutParams(WRAP, dp(42), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(48), 0, dp(48), dp(96)) })
         better = pill("") { sitting?.translate() }.apply { visibility = View.GONE; isFocusable = false; icon(R.drawable.ic_words); setTextColor(NIGHT); background = rounded(CREAM, dp(19).toFloat()) }
         root.addView(better, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.TOP or Gravity.END).apply { setMargins(dp(48), dp(36), dp(48), 0) })
-        toast = label(15f, CREAM, R.font.rubik_medium).apply { background = rounded(0xE6200F33.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)); alpha = 0f }
+        toast = label(15f, CREAM, R.font.rubik_medium).apply { background = rounded(0xE617171A.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)); alpha = 0f }
         root.addView(toast, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(34) })
 
         panelTitle = label(20f, CREAM, R.font.rubik_bold); panelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(18), 0, dp(18), dp(40)) }
         panelScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; isFocusable = false; addView(panelList, FrameLayout.LayoutParams(MATCH, WRAP)) }
         panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = rounded(0xF01A0B2B.toInt(), dp(22).toFloat())
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = rounded(0xF0121214.toInt(), dp(22).toFloat())
             addView(panelTitle, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(28), dp(22), dp(28), dp(10)) }); addView(panelScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         }
         root.addView(panel, FrameLayout.LayoutParams(dp(430), MATCH, Gravity.START).apply { setMargins(dp(20), dp(20), dp(20), dp(20)) })
@@ -306,7 +308,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         if (keys.visibility == View.VISIBLE) bar.invalidate()
         scene()
         // The next episode, offered while the names go by.
-        val n = s.next; val rest = s.length - s.time; val near = n != null && s.length > 300 && rest < max(25.0, min(60.0, s.length * 0.02)) && !passedSoon
+        val n = s.next; val rest = s.length - s.time; val names = s.credits?.let { s.time >= it } ?: false
+        val near = n != null && s.length > 300 && (names || rest < max(25.0, min(60.0, s.length * 0.02))) && !passedSoon
+        val k = s.skip; val over = k != null && keys.visibility != View.VISIBLE && panel.visibility != View.VISIBLE
+        if (over && ahead.visibility != View.VISIBLE) { ahead.text = k!!.part.say; ahead.alpha = 0f; ahead.visibility = View.VISIBLE; ahead.animate().alpha(1f).setDuration(220).start() } else if (!over) ahead.visibility = View.GONE
         if (near && soon.visibility != View.VISIBLE) { soon.text = "הפרק הבא: ${n!!.name?.let(::sided) ?: "פרק ${n.number}"}"; soon.visibility = View.VISIBLE } else if (!near) soon.visibility = View.GONE
     }
 
@@ -337,7 +342,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     override fun note(head: String, text: String) {
         card?.let(root::removeView)
         val v = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = rounded(0xF0200F33.toInt(), dp(20).toFloat()); setPadding(dp(20), dp(16), dp(20), dp(16)); isFocusable = false
+            orientation = LinearLayout.VERTICAL; background = rounded(0xF017171A.toInt(), dp(20).toFloat()); setPadding(dp(20), dp(16), dp(20), dp(16)); isFocusable = false
             addView(label(17f, CORN, R.font.rubik_bold, 2).apply { this.text = "📶  $head" }); addView(label(14f, CREAM, R.font.rubik_medium, 6).apply { this.text = text; setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
         }
         card = v; root.addView(v, FrameLayout.LayoutParams(dp(290), WRAP, Gravity.TOP or Gravity.LEFT).apply { setMargins(dp(28), dp(28), 0, 0) })
@@ -405,9 +410,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         if (!on) return super.dispatchKeyEvent(e)
         if (keys.visibility != View.VISIBLE) {
             when {
-                ok -> { if (down && e.repeatCount == 0) { if (soon.visibility == View.VISIBLE) s.next?.let { s.go(it) } else if (better.visibility == View.VISIBLE) s.translate() else { s.toggle(); showKeys(play) } } }
+                ok -> { if (down && e.repeatCount == 0) { if (ahead.visibility == View.VISIBLE) { s.skipIt(); paint() } else if (soon.visibility == View.VISIBLE) s.next?.let { s.go(it) } else if (better.visibility == View.VISIBLE) s.translate() else { s.toggle(); showKeys(play) } } }
                 k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) jump(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, e.repeatCount) }
                 k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_MENU -> { if (down) showKeys(play) }
+                k == KeyEvent.KEYCODE_BACK && ahead.visibility == View.VISIBLE -> { if (!down) { s.letItBe(); paint() } }
                 k == KeyEvent.KEYCODE_BACK && soon.visibility == View.VISIBLE -> { if (!down) passedSoon = true }
                 k == KeyEvent.KEYCODE_BACK && better.visibility == View.VISIBLE -> { if (!down) suggest(null) }
                 k == KeyEvent.KEYCODE_BACK -> { if (!down && !e.isCanceled) askToLeave() }
@@ -460,7 +466,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             }
             val a = label(16f, CREAM, R.font.rubik_medium, 2).apply { text = if (on) "✓  $main" else main }; addView(a)
             val b = small?.takeIf { it.isNotBlank() }?.let { x -> label(12f, DIM, lines = 3).apply { text = x } }; b?.let { addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(3) }) }
-            setOnFocusChangeListener { _, f -> a.setTextColor(if (f) NIGHT else CREAM); b?.setTextColor(if (f) 0xFF4A3560.toInt() else DIM); a.ellipsize = TextUtils.TruncateAt.END }
+            setOnFocusChangeListener { _, f -> a.setTextColor(if (f) NIGHT else CREAM); b?.setTextColor(if (f) 0xFF4A4A50.toInt() else DIM); a.ellipsize = TextUtils.TruncateAt.END }
             setOnClickListener { click() }
             if (turn != null) setOnKeyListener { _, k, e -> if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (e.action == KeyEvent.ACTION_DOWN) { turn(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1); refill() }; true } else false }
         }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
@@ -505,7 +511,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val v = panelList.getChildAt(panelList.childCount - 1) as LinearLayout
         val r = dp(14).toFloat(); val colors = intArrayOf(0xFF4285F4.toInt(), 0xFF9B72CB.toInt(), 0xFFD96570.toInt(), 0xFF5BC8F5.toInt())
         fun framed(inside: Int) = android.graphics.drawable.LayerDrawable(arrayOf(GradientDrawable(GradientDrawable.Orientation.TL_BR, if (lit) colors else intArrayOf(0x59FFFFFF, 0x59FFFFFF)).apply { cornerRadius = r }, rounded(inside, r - dp(2)))).apply { setLayerInset(1, dp(2), dp(2), dp(2), dp(2)) }
-        v.background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), framed(CREAM)); addState(intArrayOf(), framed(if (lit) 0xFF1B1228.toInt() else 0xFF17141C.toInt())) }
+        v.background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), framed(CREAM)); addState(intArrayOf(), framed(if (lit) 0xFF151518.toInt() else 0xFF151518.toInt())) }
         (v.getChildAt(0) as TextView).let { x -> x.isDuplicateParentStateEnabled = true; x.setCompoundDrawablesRelative(getDrawable(if (lit) R.drawable.gemini else R.drawable.gemini_white)?.mutate()?.apply { if (!lit) setTintList(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, CREAM))); setBounds(0, 0, dp(22), dp(22)) }, null, null, null); x.compoundDrawablePadding = dp(9) }
     }
     /** The language is said only where it isn't the usual one; otherwise one thinks of the sound. */

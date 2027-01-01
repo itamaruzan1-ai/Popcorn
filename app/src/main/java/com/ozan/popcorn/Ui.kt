@@ -22,11 +22,12 @@ import androidx.core.content.res.ResourcesCompat
 import coil.dispose
 import coil.load
 
-val NIGHT = Color.parseColor("#12021E")
-val CREAM = Color.parseColor("#FFF4DF")
+/** Black, white, and a little of the corn. The color comes from the pictures. */
+val NIGHT = Color.parseColor("#000000")
+val CREAM = Color.parseColor("#F5F5F7")
 val CORN = Color.parseColor("#FFC64B")
-val DIM = Color.parseColor("#B8AFCB")
-val CARD = Color.parseColor("#26123C")
+val DIM = Color.parseColor("#A7A7AE")
+val CARD = Color.parseColor("#1B1B1F")
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -62,7 +63,7 @@ fun Context.pill(text: String, click: (TextView) -> Unit) = label(15f, CREAM, R.
     setPadding(dp(18), 0, dp(18), 0); minHeight = dp(38); height = dp(38); isClickable = true
     background = StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(19).toFloat()))
-        addState(intArrayOf(android.R.attr.state_selected), rounded(Color.parseColor("#54207E"), dp(19).toFloat()))
+        addState(intArrayOf(android.R.attr.state_selected), rounded(Color.parseColor("#3C3C42"), dp(19).toFloat()))
         addState(intArrayOf(), rounded(Color.parseColor("#26FFFFFF"), dp(19).toFloat()))
     }
     setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()), intArrayOf(NIGHT, CORN, CREAM)))
@@ -83,7 +84,7 @@ class Halves(c: Context, private val choose: (Kind) -> Unit) : android.widget.Li
             setOnClickListener { choose(k) }
         }
     }
-    init { background = rounded(Color.parseColor("#1FFFFFFF"), dp(23).toFloat()); setPadding(dp(3), dp(3), dp(3), dp(3)); parts.values.forEach { addView(it, LayoutParams(WRAP, dp(40))) } }
+    init { parts.values.forEach { addView(it, LayoutParams(WRAP, dp(40))) } }
     fun on(k: Kind) = parts.forEach { (x, v) -> v.isSelected = x == k }
     operator fun get(k: Kind): View = parts[k]!!
 }
@@ -99,6 +100,16 @@ fun Context.sign(name: String, res: Int, click: () -> Unit) = label(16f, CREAM, 
         setCompoundDrawablesRelative(d, null, null, null); compoundDrawablePadding = if (on) dp(8) else 0
     }
     draw(false); setOnFocusChangeListener { _, on -> draw(on) }; setOnClickListener { click() }
+}
+
+/** A dark plate with a little light at its head and a thin edge. */
+fun Context.plate() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF34343B.toInt(), 0xFF1A1A1E.toInt())).apply { cornerRadius = dp(12).toFloat(); setStroke(dp(1), 0x33FFFFFF) }
+
+/** A word at the head of the page that leads to another one. */
+fun Context.tab(name: String, click: () -> Unit) = label(16f, CREAM, R.font.rubik_bold).apply {
+    text = name; gravity = Gravity.CENTER; isFocusable = true; isClickable = true; setPadding(dp(18), 0, dp(18), 0)
+    background = StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(20).toFloat())) }
+    setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, DIM))); setOnClickListener { click() }
 }
 
 /** A small line icon before the words, in the color of the words. */
@@ -122,8 +133,8 @@ class Backdrop(c: Context, private val size: String) : FrameLayout(c) {
     init {
         layers.forEach { addView(it, LayoutParams(MATCH, MATCH)) }
         // The words are on the right, so that side and the foot are dark.
-        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(NIGHT, 0xE612021E.toInt(), 0x4012021E, 0x2612021E)) }, LayoutParams(MATCH, MATCH))
-        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(NIGHT, 0xCC12021E.toInt(), 0x0012021E, 0x0012021E)) }, LayoutParams(MATCH, MATCH))
+        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT, intArrayOf(NIGHT, 0xE6000000.toInt(), 0x40000000, 0x26000000)) }, LayoutParams(MATCH, MATCH))
+        addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(NIGHT, 0xCC000000.toInt(), 0x00000000, 0x00000000)) }, LayoutParams(MATCH, MATCH))
     }
     fun show(path: String?) {
         if (path == now) return
@@ -143,7 +154,7 @@ class AskView(c: Context, question: String, yes: String, no: String, private val
     init {
         setBackgroundColor(0x99000000.toInt()); isClickable = true
         addView(LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = rounded(0xF2241046.toInt(), dp(22).toFloat()); setPadding(dp(38), dp(26), dp(38), dp(24)); clipChildren = false; clipToPadding = false
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = rounded(0xF21B1B1F.toInt(), dp(22).toFloat()); setPadding(dp(38), dp(26), dp(38), dp(24)); clipChildren = false; clipToPadding = false
             addView(c.label(24f, CREAM, R.font.rubik_bold).apply { text = question; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
             addView(c.label(13f, DIM).apply { text = "חזור פעם נוספת יוצא מיד"; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
             addView(LinearLayout(c).apply {
@@ -175,7 +186,7 @@ fun ImageView.logo(paths: List<String>, done: (Boolean) -> Unit) {
         listener(onSuccess = { _, r -> if (r.drawable.shines()) done(true) else logo(paths.drop(1), done) }, onError = { _, _ -> logo(paths.drop(1), done) })
     }
 }
-private fun Drawable.shines(): Boolean = runCatching {
+fun Drawable.shines(): Boolean = runCatching {
     val b = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.ARGB_8888); val old = copyBounds()
     setBounds(0, 0, 64, 32); draw(android.graphics.Canvas(b)); bounds = old
     val all = IntArray(64 * 32); b.getPixels(all, 0, 64, 0, 0, 64, 32)

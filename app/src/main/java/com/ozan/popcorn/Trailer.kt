@@ -157,7 +157,7 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
             override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { if ("ermissions" !in m.message() && "ecognized" !in m.message()) android.util.Log.i("Popcorn", "trailer: " + m.message().take(400)); return true }
             override fun getDefaultVideoPoster(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
         }; w.isFocusable = false; w.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: WebView, url: String?) { v.evaluateJavascript(eyes, null) } }
+        w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: WebView, url: String?) { v.evaluateJavascript(TRAILER_EYES, null) } }
         w.addJavascriptInterface(Ears(), "app");
         // Always on the screen: a page that isn't seen doesn't start a video by itself. Until it plays a dark sheet lies over it.
         view.addView(w, 0, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -169,12 +169,6 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
         // YouTube refuses to play in apps that don't say who they are.
         web?.loadUrl("https://www.youtube.com/embed/${clip.key}?autoplay=1&controls=0&rel=0&fs=0&disablekb=1&iv_load_policy=3&playsinline=1&hl=he$more", mapOf("Referer" to "https://com.ozan.popcorn/"))
     }
-    /** The page is YouTube's own. Only its video is asked how it goes. */
-    private val eyes = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0;function V(){return document.querySelector('video')}
-window.toggle=function(){var v=V();if(v){v.paused?v.play():v.pause()}};window.jump=function(s){var v=V();if(v)v.currentTime=Math.max(0,v.currentTime+s)};
-setInterval(function(){var e=document.querySelector('.ytp-error');if(e&&e.offsetHeight>0){if(last!=-5){last=-5;console.log('refused: '+e.innerText);app.bad()}return}
-var v=V();if(!v)return;n++;if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
-var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""
     private fun heard(s: Int) {
         if (gone) return
         when (s) {
@@ -197,3 +191,10 @@ var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTi
     override fun arrow(key: Int): Boolean { js("jump(${if (key == KeyEvent.KEYCODE_DPAD_RIGHT) 10 else -10})"); show(); return true }
     override fun hidden() { if (gone) return; gone = true; view.removeCallbacks(late); view.removeCallbacks(away); web?.let { it.stopLoading(); it.loadUrl("about:blank"); view.removeView(it); it.destroy() }; web = null }
 }
+
+/** The page is YouTube's own. Only its video is asked how it goes. */
+const val TRAILER_EYES = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0;function V(){return document.querySelector('video')}
+window.toggle=function(){var v=V();if(v){v.paused?v.play():v.pause()}};window.jump=function(s){var v=V();if(v)v.currentTime=Math.max(0,v.currentTime+s)};
+setInterval(function(){var e=document.querySelector('.ytp-error');if(e&&e.offsetHeight>0){if(last!=-5){last=-5;console.log('refused: '+e.innerText);app.bad()}return}
+var v=V();if(!v)return;if(window.quiet)v.muted=true;n++;if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
+var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""

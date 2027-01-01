@@ -65,8 +65,10 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 keys(a.pill("לאשר") { runCatching { a.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${a.packageName}"))) }
                     .recoverCatching { a.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.packageName}"))) } })
             }
+            text("הבית", 18f, CREAM, R.font.rubik_bold, 18)
+            keys(choice("טריילר לבד בתוך התמונה", "teasers", true), choice("עם קול", "teaserSound", true))
             text("הנגן", 18f, CREAM, R.font.rubik_bold, 18)
-            keys(choice("פרק הבא לבד", "autoNext", true), choice("תמיד בשמע המקורי", "originalSound", true), choice("סנכרון כתוביות", "autoSync", true))
+            keys(choice("פרק הבא לבד", "autoNext", true), choice("דלג על ההקדמה", "skipIntro", true), choice("תמיד בשמע המקורי", "originalSound", true), choice("סנכרון כתוביות", "autoSync", true))
             keys(a.pill("גודל כתוביות: ${Prefs.size}%", R.drawable.ic_words) { Prefs.put("wordsSize", if (Prefs.size >= 160) 80 else Prefs.size + 10); build("גודל כתוביות") },
                 a.pill("גופן כתוביות: ${Prefs.faceName}") { Prefs.put("wordsFace", Prefs.nextFace); build("גופן כתוביות") }, choice("לתרגם לבד כשאין עברית", "autoTranslate", false))
             body.addView(WordsView(a).apply { text = "ככה ייראו הכתוביות בסרט"; textSize = 25f * Prefs.size / 100 }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = a.dp(8) })

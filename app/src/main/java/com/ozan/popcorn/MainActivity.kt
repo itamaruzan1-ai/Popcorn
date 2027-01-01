@@ -28,6 +28,8 @@ abstract class Screen(val a: MainActivity) {
     open fun heard(text: String) {}
     /** It leaves for good. */
     open fun hidden() {}
+    /** Another page lies over it, or the whole app is away. */
+    open fun covered() {}
 
     /** What a poster does everywhere: a press opens its page, a long one plays. */
     fun title(t: Title) { Door.came(t, door); a.push(TitleScreen(a, t)) }
@@ -71,7 +73,7 @@ class MainActivity : Activity() {
 
     fun push(s: Screen, fade: Long = 220) {
         val under = stack.lastOrNull()
-        under?.focus = currentFocus
+        under?.focus = currentFocus; under?.covered()
         // A page that is covered must not take the focus back when its lists arrive.
         (under?.view as? ViewGroup)?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         stack += s
@@ -135,7 +137,7 @@ class MainActivity : Activity() {
         if (stack.size > 1) pop() else askToLeave()
     }
 
-    override fun onStop() { super.onStop(); intro?.finish(); if (top is SyncScreen || top is TrailerScreen) pop() }
+    override fun onStop() { super.onStop(); top?.covered(); intro?.finish(); if (top is SyncScreen || top is TrailerScreen) pop() }
     override fun onRestart() { super.onRestart(); stack.lastOrNull()?.shown(false) }
     override fun onDestroy() { super.onDestroy(); intro?.finish(); stack.forEach { it.scope.cancel(); it.hidden() } }
 
