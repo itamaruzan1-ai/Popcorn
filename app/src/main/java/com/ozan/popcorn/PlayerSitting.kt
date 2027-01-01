@@ -104,6 +104,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         fun note(head: String, text: String) // a card at the side, that stays long enough to be read
         fun words(text: String)
         fun pictures(cues: CueGroup?)       // words that are pictures, from inside the video
+        fun suggest(why: String?)           // the Hebrew is poor: should it be translated? null: no more
         fun over()                          // the film ended, or there is nothing to go on to
     }
 
@@ -168,6 +169,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private var warmed = false
     private var hls = false
     private var cues = emptyList<Cue>()
+    private var plain = emptyList<Cue>()                   // as in the file, before they were put in time
+    private var placed: List<Int>? = null
     private var lines = ArrayList<Double>()
     private val broken = HashSet<String>()
     private val files = HashMap<String, List<Cue>>()       // those that were read already
@@ -216,6 +219,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun open(choose: Boolean, sent: Source? = null, at: Double? = null, given: JSONObject? = null) {
         listOf(work, patience, guardian, finding, doubting).forEach { it?.cancel() }
         stage = Stage.LOOKING; answers.clear(); unanswered.clear(); checked.clear(); failed.clear(); second.clear(); slowOnes.clear(); proven = null; late = false; held = at; warmed = false; sources = emptyList()
+        translator?.cancel(); translating = null; halfway = null; weighing?.cancel(); poor = null; asksDone = false; ui.suggest(null)
         tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); files.clear(); searching?.cancel(); compared = 0; lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
         ui.changed()
         // From the phone: it plays there already, so it can start here at once. The rest is looked for meanwhile.
@@ -633,7 +637,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
 
     private fun words(s: Source) {
         finding?.cancel()
-        finding = scope.launch { outer = Addons.words(title.kind.id, ids, s).let { l -> picked?.takeIf { p -> l.none { it.url == p.url } }?.let { listOf(it) + l } ?: l }; asked = true; choose1(); ui.changed() }
+        finding = scope.launch { outer = Addons.words(title.kind.id, ids, s).let { l -> picked?.takeIf { p -> l.none { it.url == p.url } }?.let { listOf(it) + l } ?: l }; asked = true; choose1(); weigh(); ui.changed() }
     }
 
     /** Inside the video they are always in time, so those come first; then the add-ons'. */
@@ -654,7 +658,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
 
     private fun own(w: OuterWords?, load: Boolean) {
-        picked = w; cues = emptyList(); fitter?.cancel(); whole = false; lines.clear(); said = ""; ui.words(""); ui.pictures(null)
+        weighing?.cancel(); if (poor != null) { poor = null; ui.suggest(null) }
+        picked = w; cues = emptyList(); plain = emptyList(); placed = null; fitter?.cancel(); whole = false; lines.clear(); said = ""; ui.words(""); ui.pictures(null)
         if (w != null) inner = null
         if (w == null && inner == null) override(null, C.TRACK_TYPE_TEXT)
         listen()
@@ -662,7 +667,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         scope.launch {
             val l = read(w)
             if (picked != w) return@launch
-            if (l != null) { cues = l; fitWhole(w, l); return@launch ui.changed() }
+            if (l != null) { cues = l; plain = l; fitWhole(w); if (!w.made) weigh(); return@launch ui.changed() }
             picked = null
             // Another one in the same language, also when this one was chosen by hand: nobody chose a message about an error.
             if (ranked(w.language).isEmpty()) { ui.say("לא נמצאו כתוביות תקינות"); return@launch ui.changed() }
@@ -674,7 +679,11 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private var fitter: Job? = null
     private var whole = false           // the whole file is in place already
     /** The times of the whole file at once, by the index of the video, before a single line was heard. */
-    private fun fitWhole(w: OuterWords, file: List<Cue>) {
+    private suspend fun times(s: Source): List<Timeline.Reference> {
+        if (timeline?.first != s.id) { val l = runCatching { Timeline.read { from, n -> Addons.piece(s, from, n) } }.getOrDefault(emptyList()); timeline = s.id to l; return l }
+        return timeline!!.second
+    }
+    private fun fitWhole(w: OuterWords) {
         fitter?.cancel(); whole = false
         val s = source ?: return
         if (!Prefs.sync || byHand) return
@@ -682,12 +691,16 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             // The film itself comes first on a weak box and a weak network.
             while (stage != Stage.ON || waiting) delay(500)
             delay(1500)
-            if (timeline?.first != s.id) timeline = s.id to runCatching { Timeline.read { from, n -> Addons.piece(s, from, n) } }.getOrDefault(emptyList())
-            val lines = timeline!!.second; if (lines.isEmpty() || source != s || picked != w) return@launch
-            val f = withContext(Dispatchers.Default) { Whole.fit(file, lines) }
-            if (source != s || picked != w || byHand) return@launch
+            val lines = times(s); if (lines.isEmpty() || source != s || picked != w) return@launch
+            var f: Whole.Fit?
+            do {
+                // More of a translation may come meanwhile. The times are found again, with the new words.
+                val file = plain
+                f = withContext(Dispatchers.Default) { Whole.fit(file, lines) }
+                if (source != s || picked != w || byHand) return@launch
+            } while (plain !== file)
             if (f == null) { if (!chosenWords && compared < 3) { compared++; better(w) { Whole.fit(it, lines) != null } }; return@launch }
-            cues = f.cues; delay = 0.0; synced = true; whole = true; said = ""
+            cues = f.cues; placed = f.order; delay = 0.0; synced = true; whole = true; said = ""
             if (abs(f.shift) > 0.25) ui.say("הכתוביות סונכרנו")
             ui.changed()
         }
@@ -742,6 +755,118 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
     val hasWords get() = cues.isNotEmpty()
 
+    // MARK: Hebrew where there is none, or where it is poor
+
+    /** Why it is worth translating although something in Hebrew may be there. null: what there is, is good. */
+    var poor: String? = null; private set
+    /** How much of it is done. */
+    var translating: Double? = null; private set
+    private var weighing: Job? = null; private var translator: Job? = null; private var asksDone = false
+    private class Half(val of: String, val done: List<Cue>, val ready: Set<Int>)
+    private var halfway: Half? = null           // what is translated already, for the next try
+    private val wholeHebrew get() = inners.any { it.language == "he" && "forced" !in it.name.lowercase() }
+    /** There is English to translate from, and it wasn't done yet. */
+    val mayTranslate get() = Prefs.language == "he" && outer.none { it.made } && ranked("en").isNotEmpty()
+
+    /** Looks at the Hebrew that is shown, once it had its chance to be put in time, and at the English beside it. */
+    private fun weigh() {
+        weighing?.cancel()
+        if (Prefs.language != "he" || original == "he" || !Gemini.on) return
+        weighing = scope.launch {
+            var n = 0
+            do { delay(2000) } while (++n < 90 && !(stage == Stage.ON && !waiting && asked && fitter?.isActive != true && searching?.isActive != true))
+            val s = source ?: return@launch
+            if (!mayTranslate || translating != null || isDubbed || wholeHebrew || stage != Stage.ON) return@launch
+            val p = picked; val he = p?.let { files[it.url] }.orEmpty(); val none = ranked("he").none { it.url in files }
+            if (none) { if (chosenWords) return@launch } else if (p?.language != "he" || he.isEmpty()) return@launch
+            val lines = timeline?.takeIf { it.first == s.id }?.second.orEmpty()
+            // From English that isn't in time nothing better comes out.
+            val en = ranked("en").take(4).firstNotNullOfOrNull { w -> read(w)?.takeIf { l -> lines.isEmpty() || withContext(Dispatchers.Default) { Whole.fit(l, lines) } != null } } ?: return@launch
+            if (source != s || picked != p) return@launch
+            if (none && Prefs.translates) return@launch translate()
+            val why = if (none) "אין כתוביות בעברית" else {
+                val share = if (byHand || lines.isEmpty() && synced) 1.0 else if (lines.isNotEmpty()) withContext(Dispatchers.Default) { Whole.fit(he, lines)?.share ?: 0.0 } else null
+                Fitting.poor(he, en, fullLength, share, Fitting.leaked(s.filename ?: s.title)) ?: return@launch
+            }
+            if (picked != p) return@launch
+            poor = why; ui.changed()
+            if (asksDone || chosenWords) return@launch
+            asksDone = true; ui.suggest(why)
+            delay(14_000); ui.suggest(null)
+        }
+    }
+
+    fun translate() {
+        if (translating != null) return
+        if (!Gemini.on) return ui.say("מוסיפים מפתח של Gemini בפופקורן באייפון: הגדרות ← תרגום כתוביות")
+        weighing?.cancel(); ui.suggest(null); translating = 0.0; halfway = null; ui.say("מתרגם, עוד רגע יש עברית"); ui.changed()
+        translator?.cancel()
+        translator = scope.launch {
+            // The one that is on the screen, or the one that fits this file best; and of the good ones the one that was made for this very version of the film.
+            val all = ranked("en").let { l -> picked?.takeIf { it in l }?.let { listOf(it) + (l - it) } ?: l }; val film = source
+            val lines = if (Prefs.sync && film != null) times(film) else emptyList()
+            var found: Pair<OuterWords, List<Cue>>? = null
+            for (w in all.take(6)) {
+                val l = read(w) ?: continue
+                if (found == null) found = w to l
+                if (lines.isEmpty()) break
+                if (withContext(Dispatchers.Default) { Whole.fit(l, lines) } != null) { found = w to l; break }
+            }
+            val (w, file) = found ?: run { translating = null; ui.changed(); return@launch ui.say("לא נמצאו כתוביות באנגלית לתרגם מהן") }
+            val new = OuterWords(OuterWords.MADE + w.url.hashCode(), "he", "תרגום אוטומטי", "Gemini", w.release)
+            withContext(Dispatchers.IO) { Gemini.kept(file) }?.let { t -> translating = null; return@launch show(new, file.zip(t) { c, x -> c.copy(text = x) }, true) }
+            var again = 0
+            while (true) {
+                try { gemini(w, file, new); return@launch } catch (e: Gemini.Trouble) {
+                    // There is no other here, so it tries again by itself, from the line where it stopped.
+                    if (e.why != Gemini.Why.NET && e.why != Gemini.Why.CROWDED || again >= 12) { translating = null; ui.changed(); return@launch ui.say(e.why.text) }
+                    if (again++ == 0) ui.say(e.why.text + " ממשיך לנסות לבד")
+                    delay(30_000)
+                }
+            }
+        }
+    }
+
+    private suspend fun gemini(w: OuterWords, all: List<Cue>, new: OuterWords) {
+        val had = halfway?.takeIf { it.of == w.url && it.done.size == all.size }
+        val done = ArrayList(had?.done ?: all); val ready = HashSet(had?.ready.orEmpty()); val before = ready.size
+        // From what is said now to the end, and the beginning last.
+        val t = time - delay; val here = all.indexOfFirst { it.to > t - 5 }.coerceAtLeast(0)
+        val order = ((here until all.size) + (0 until here)).filter { it !in ready }; val about = Gemini.about(title, episode); val missing = ArrayList<Int>()
+        suspend fun part(ids: List<Int>, quick: Boolean): Map<Int, String> {
+            val from = ids.first(); val last = (maxOf(0, from - 8) until from).filter { done[it].text != all[it].text }.map { all[it].text to done[it].text.replace('\n', ' ') }
+            return Gemini.translate(ids.map { it to all[it].text }, about, last, quick) { ui.say("Gemini עמוס, ממשיך עם מודל אחר") }
+        }
+        fun put(i: Int, x: String) { done[i] = all[i].copy(text = Gemini.lines(x)) }
+        var at = 0
+        while (at < order.size) {
+            // A small part first, so that Hebrew is on the screen in seconds.
+            val ids = order.subList(at, min(at + if (at == 0) 40 else 150, order.size))
+            val got = try { part(ids, at == 0) } catch (e: Gemini.Trouble) {
+                if (e.why != Gemini.Why.STRANGE) throw e
+                // Too much at once, or something in it was refused: in halves, and what fails again stays in English.
+                ids.chunked((ids.size + 1) / 2).map { h -> try { part(h, false) } catch (x: Gemini.Trouble) { if (x.why != Gemini.Why.STRANGE) throw x; emptyMap() } }.fold(emptyMap<Int, String>()) { a, b -> a + b }
+            }
+            for (i in ids) got[i]?.let { put(i, it); ready += i } ?: run { missing += i }
+            halfway = Half(w.url, ArrayList(done), HashSet(ready))
+            show(new, ArrayList(done), at == 0 && before == 0)
+            at += ids.size; translating = (before + at).toDouble() / all.size; ui.changed()
+        }
+        if (missing.isNotEmpty() && missing.size < 200) try { part(missing.sorted(), true).forEach { (i, x) -> if (i in all.indices && missing.remove(i)) put(i, x) }; show(new, ArrayList(done), false) } catch (_: Gemini.Trouble) {}
+        translating = null; halfway = null; ui.changed()
+        if (missing.size * 50 < all.size) withContext(Dispatchers.IO) { Gemini.keep(all, done.map { it.text }) }
+    }
+
+    /** The words are shown from the first part on, and the rest takes its place as it comes. */
+    private fun show(new: OuterWords, done: List<Cue>, first: Boolean) {
+        files[new.url] = done
+        if (first) { outer = listOf(new) + outer.filter { it.url != new.url }; return pick(new) }
+        if (picked != new) return
+        // In time already: only the words change.
+        plain = done; val p = placed
+        if (cues.size == done.size) cues = cues.mapIndexed { i, c -> c.copy(text = done[p?.get(i) ?: i].text) } else { cues = done; placed = null; fitWhole(new) }
+    }
+
     /** A track inside the video, of any language, keeps the time for the add-ons' words. It isn't shown. */
     private fun listen() {
         if (picked == null || !Prefs.sync || byHand) return
@@ -789,7 +914,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
 
     /** For the phone. */
     fun json(whole: Boolean): JSONObject = JSONObject().put("t", title.json()).put("s", episode?.season ?: 0).put("e", episode?.number ?: 0).put("name", episode?.name ?: "").put("at", time).put("l", length).put("paused", paused).put("on", stage == Stage.ON).put("more", next != null)
-        .apply { if (whole) { source?.let { put("source", it.json()) }; picked?.let { put("words", JSONObject().put("url", it.url).put("lang", it.language).put("name", it.name ?: "").put("delay", delay)) } } }
+        .apply { if (whole) { source?.let { put("source", it.json()) }; picked?.takeIf { !it.made }?.let { put("words", JSONObject().put("url", it.url).put("lang", it.language).put("name", it.name ?: "").put("delay", delay)) } } }
 
     fun close() { keep(); scope.cancel(); player.release() }
 }

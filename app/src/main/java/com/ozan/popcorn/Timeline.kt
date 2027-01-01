@@ -87,7 +87,7 @@ object Timeline {
 
 /** The whole file of words against the whole film. It may have been made for another speed, or for a version with something more or less in it, so every stretch is asked for itself. */
 object Whole {
-    class Fit(val cues: List<Cue>, val share: Double, val shift: Double)
+    class Fit(val cues: List<Cue>, val share: Double, val shift: Double, /** which line of the file each of them is */ val order: List<Int>)
 
     fun fit(cues: List<Cue>, all: List<Timeline.Reference>): Fit? {
         var best: Fit? = null
@@ -118,9 +118,9 @@ object Whole {
             val a = sure[r - 1]; val b = sure[r]; val p = (t - a.at + a.by) / max(0.01, b.at - b.by - a.at + a.by)
             return if (abs(a.by - b.by) < 0.5) a.by + (b.by - a.by) * p.coerceIn(0.0, 1.0) else if (p < 0.5) a.by else b.by
         }
-        val out = run.map { c -> val d = by(c.from); Cue(max(0.0, c.from + d), max(0.1, c.to + d), c.text) }.sortedBy { it.from }
+        val placed = run.mapIndexed { i, c -> val d = by(c.from); i to Cue(max(0.0, c.from + d), max(0.1, c.to + d), c.text) }.sortedBy { it.second.from }; val out = placed.map { it.second }
         var i = 0; var hit = 0
         for (c in out) { while (i + 1 < starts.size && abs(starts[i + 1] - c.from) <= abs(starts[i] - c.from)) i++; if (abs(starts[i] - c.from) <= 0.4) hit++ }
-        return Fit(out, hit.toDouble() / max(1, min(out.size, starts.size)), sure[sure.size / 2].by)
+        return Fit(out, hit.toDouble() / max(1, min(out.size, starts.size)), sure[sure.size / 2].by, placed.map { it.first })
     }
 }

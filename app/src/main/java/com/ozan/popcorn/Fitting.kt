@@ -23,6 +23,25 @@ object Fitting {
     private fun kind(w: Set<String>) = kinds.firstOrNull { k -> k.second.any { it in w } }?.first
     private val part = Regex("s\\d{1,2}e\\d{1,3}")
 
+    private val bad = Regex("\\b(hd|cam)[ ._-]?rip\\b|screener|\\bscr\\b|leaked|telecine|\\bhdtc\\b", RegexOption.IGNORE_CASE)
+    /** Filmed in a cinema, or leaked before its time. What is found in Hebrew for those is mostly bad. */
+    fun leaked(video: String) = kind(words(video).toSet()) == "cam" || bad.containsMatchIn(video)
+    private val sound = Regex("^\\s*[\\[(♪][^\\n]*[\\])♪]\\s*$")
+    /** Why this Hebrew isn't good enough. null: it is. `share`: how many of its lines begin where the film has one; null when nobody knows. */
+    fun poor(he: List<Cue>, en: List<Cue>, length: Double, share: Double?, leaked: Boolean): String? {
+        // What only describes sounds is mostly left out in Hebrew, and that is fine.
+        val said = en.count { !sound.matches(it.text) }
+        if (said > 60 && he.size < said * 0.55) return "יש מעט מאוד כתוביות בעברית"
+        val end = he.lastOrNull()?.to
+        if (end != null && length > 1200) {
+            if (end < length * 0.75 && (en.lastOrNull()?.to ?: 0.0) > length * 0.82) return "הכתוביות בעברית נגמרות באמצע"
+            if (share == null && end > length * 1.04) return "הכתוביות בעברית לא מתאימות לגרסה הזאת"
+        }
+        if (share != null && share < 0.6) return "הכתוביות בעברית לא מתאימות לגרסה הזאת"
+        if (he.count { c -> c.text.any { it in '\u05D0'..'\u05EA' } } < he.size * 0.75) return "חלק מהכתוביות לא בעברית"
+        return if (leaked && share == null) "בסרט מודלף הכתוביות בעברית לרוב חלשות" else null
+    }
+
     /** How much the name of the words is like the name of the video: the same release has the same times. */
     fun alike(words: String?, video: String?): Double {
         if (words == null || video == null) return 0.0

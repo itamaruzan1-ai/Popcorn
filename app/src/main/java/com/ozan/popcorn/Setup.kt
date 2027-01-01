@@ -68,7 +68,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             text("הנגן", 18f, CREAM, R.font.rubik_bold, 18)
             keys(choice("פרק הבא לבד", "autoNext", true), choice("תמיד בשמע המקורי", "originalSound", true), choice("סנכרון כתוביות", "autoSync", true))
             keys(a.pill("גודל כתוביות: ${Prefs.size}%", R.drawable.ic_words) { Prefs.put("wordsSize", if (Prefs.size >= 160) 80 else Prefs.size + 10); build("גודל כתוביות") },
-                a.pill("גופן כתוביות: ${Prefs.faceName}") { Prefs.put("wordsFace", Prefs.nextFace); build("גופן כתוביות") })
+                a.pill("גופן כתוביות: ${Prefs.faceName}") { Prefs.put("wordsFace", Prefs.nextFace); build("גופן כתוביות") }, choice("לתרגם לבד כשאין עברית", "autoTranslate", false))
             body.addView(WordsView(a).apply { text = "ככה ייראו הכתוביות בסרט"; textSize = 25f * Prefs.size / 100 }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = a.dp(8) })
             keys(a.pill("סנכרון קול ותמונה", R.drawable.ic_sound) { a.push(SyncScreen(a)) }, choice("המשך צפייה במסך הבית", "homeShelf", true) { HomeRow.soon(0) }, choice("התאמת קצב התמונה לסרט", "matchRate", false), choice("תעדוף מקורות חכם", "smartSources", true))
         }

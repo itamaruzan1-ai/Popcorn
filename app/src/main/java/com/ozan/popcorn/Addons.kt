@@ -76,7 +76,11 @@ data class Addon(val address: String, val name: String, val manifest: String, va
 
 /** A file of words that an add-on offers. */
 /** `release`: all that was said about it, mostly the name of the file it was made for. */
-data class OuterWords(val url: String, val language: String, val name: String?, val addon: String, val release: String? = null)
+data class OuterWords(val url: String, val language: String, val name: String?, val addon: String, val release: String? = null) {
+    /** Translated here, and not a file that can be fetched. */
+    val made get() = url.startsWith(MADE)
+    companion object { const val MADE = "popcorn-words:" }
+}
 
 /** One playable source of a title. */
 data class Source(
@@ -132,6 +136,7 @@ object Prefs {
     val original get() = flag("originalSound", true)
     val wrongSound get() = text("wrongSound", "").split("\n").filter { it.isNotEmpty() }
     val sync get() = flag("autoSync", true)
+    val translates get() = flag("autoTranslate", false)
     val smart get() = flag("smartSources", true)
     val patience get() = number("smartWait", 8)
     val imax get() = flag("preferImax", true)
@@ -152,7 +157,7 @@ object Prefs {
     fun take(j: JSONObject) = j.keys().forEach { k ->
         when (k) {
             "subtitleLanguage" -> put(k, j.optString(k))
-            "autoNext", "originalSound", "autoSync", "smartSources", "preferImax" -> put(k, j.optBoolean(k))
+            "autoNext", "originalSound", "autoSync", "autoTranslate", "smartSources", "preferImax" -> put(k, j.optBoolean(k))
             "mostLines", "jump", "smartWait" -> put(k, j.optInt(k))
             else -> if (k.startsWith("lead.") || k.startsWith("rule.")) put(k, j.optString(k))
         }

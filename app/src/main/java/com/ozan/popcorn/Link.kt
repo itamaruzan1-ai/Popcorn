@@ -154,16 +154,17 @@ object Link {
         code = null
         val n = learn(q)
         main.post { met?.invoke(phone ?: "iPhone", n); LinkService.keep(app) }
-        return JSONObject().put("ok", true).put("token", Prefs.text("linkToken", t)).put("addons", n).put("mayOpen", mayOpen)
+        return JSONObject().put("ok", true).put("token", Prefs.text("linkToken", t)).put("addons", n).put("mayOpen", mayOpen).put("gemini", Gemini.on)
     }
 
     private fun learn(q: JSONObject): Int {
         q.optJSONObject("prefs")?.let(Prefs::take)
+        if (q.has("gemini")) Gemini.put(q.optString("gemini"))
         return q.optJSONArray("addons")?.objects()?.let { runBlocking { Addons.take(it) } } ?: Addons.list.size
     }
 
     private fun answer(q: JSONObject): JSONObject = when (q.optString("op")) {
-        "addons" -> JSONObject().put("ok", true).put("addons", learn(q))
+        "addons" -> JSONObject().put("ok", true).put("addons", learn(q)).put("gemini", Gemini.on)
         "sync" -> {
             q.optJSONArray("spots")?.objects()?.let(Store::merge)
             // What is told is gathered first: what came just now isn't sent back.

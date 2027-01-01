@@ -11,7 +11,7 @@ class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         Net.init(cacheDir); Store.init(this); Kept.init(this); Catalog.init(this); Taste.init(this)
-        Prefs.init(this); Voice.init(); Addons.init(this); Link.init(this); HomeRow.init(this)
+        Prefs.init(this); Voice.init(); Addons.init(this); Gemini.init(this); Link.init(this); HomeRow.init(this)
     }
 
     override fun newImageLoader() = ImageLoader.Builder(this)

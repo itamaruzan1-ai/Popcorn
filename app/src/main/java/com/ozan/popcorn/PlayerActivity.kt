@@ -122,6 +122,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var facts: TextView
     private lateinit var toast: TextView
     private lateinit var soon: TextView
+    private lateinit var better: TextView           // "should it be translated?"
     private lateinit var spin: View
     private lateinit var line2: TextView
     private lateinit var panel: LinearLayout
@@ -247,6 +248,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
 
         soon = pill("") { sitting?.next?.let { n -> sitting?.go(n) } }.apply { visibility = View.GONE; isFocusable = false; icon(R.drawable.ic_next); setTextColor(NIGHT); background = rounded(CREAM, dp(19).toFloat()) }
         root.addView(soon, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(dp(48), 0, dp(48), dp(96)) })
+        better = pill("") { sitting?.translate() }.apply { visibility = View.GONE; isFocusable = false; icon(R.drawable.ic_words); setTextColor(NIGHT); background = rounded(CREAM, dp(19).toFloat()) }
+        root.addView(better, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.TOP or Gravity.END).apply { setMargins(dp(48), dp(36), dp(48), 0) })
         toast = label(15f, CREAM, R.font.rubik_medium).apply { background = rounded(0xE6200F33.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)); alpha = 0f }
         root.addView(toast, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(34) })
 
@@ -326,6 +329,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     override fun pictures(cues: CueGroup?) { screen.subtitleView?.apply { visibility = if (cues == null) View.GONE else View.VISIBLE; setCues(cues?.cues ?: emptyList()) } }
     override fun say(text: String) { toast.text = text; toast.translationX = if (cover.visibility == View.VISIBLE) root.width * 0.26f else 0f;      // not over the poster
         toast.animate().cancel(); toast.animate().alpha(1f).setDuration(160).withEndAction { toast.animate().alpha(0f).setStartDelay(2600).setDuration(400).start() }.setStartDelay(0).start() }
+    override fun suggest(why: String?) {
+        if (why != null) better.text = "$why. לתרגם? לחיצה על OK"
+        better.visibility = if (why != null) View.VISIBLE else View.GONE
+    }
     private var card: View? = null
     override fun note(head: String, text: String) {
         card?.let(root::removeView)
@@ -398,10 +405,11 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         if (!on) return super.dispatchKeyEvent(e)
         if (keys.visibility != View.VISIBLE) {
             when {
-                ok -> { if (down && e.repeatCount == 0) { if (soon.visibility == View.VISIBLE) s.next?.let { s.go(it) } else { s.toggle(); showKeys(play) } } }
+                ok -> { if (down && e.repeatCount == 0) { if (soon.visibility == View.VISIBLE) s.next?.let { s.go(it) } else if (better.visibility == View.VISIBLE) s.translate() else { s.toggle(); showKeys(play) } } }
                 k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) jump(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, e.repeatCount) }
                 k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_MENU -> { if (down) showKeys(play) }
                 k == KeyEvent.KEYCODE_BACK && soon.visibility == View.VISIBLE -> { if (!down) passedSoon = true }
+                k == KeyEvent.KEYCODE_BACK && better.visibility == View.VISIBLE -> { if (!down) suggest(null) }
                 k == KeyEvent.KEYCODE_BACK -> { if (!down && !e.isCanceled) askToLeave() }
                 else -> return super.dispatchKeyEvent(e)
             }
@@ -479,12 +487,16 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             if (s.hasWords) entry("תזמון: ${if (s.delay > 0) "+" else ""}${"%.2f".format(java.util.Locale.US, s.delay)} שנ׳", if (s.synced) "סונכרן לבד. ימינה ושמאלה מזיזים" else "ימינה מאחר, שמאלה מקדים", turn = { s.shift(s.delay + it * 0.25) }) { s.shift(0.0); refill() }
             entry("גודל: ${Prefs.size}%", "ימינה מגדיל, שמאלה מקטין", turn = { Prefs.put("wordsSize", (Prefs.size + it * 10).coerceIn(60, 200)); size() }) {}
             entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsFace", Prefs.nextFace); words.face(); refill() }
+            val t = s.translating
+            val translate = { entry(if (s.poor != null) "★  תרגום אוטומטי" else "תרגום אוטומטי", if (t != null) "מתרגם… ${(t * 100).toInt()}%" else s.poor ?: if (Gemini.on) "עם Gemini, מתוך האנגלית" else "צריך מפתח של Gemini, מוסיפים אותו בפופקורן באייפון") { if (t == null) { closeQuietly(); s.translate() } } }
+            if (s.mayTranslate && s.poor != null) translate()
             entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
             // Hebrew and English only; and one that doesn't say, since it may be Hebrew.
             val inside = s.inners.filter { known(it.language) || it.id == s.inner }
             if (inside.isNotEmpty()) part("בתוך הסרט")
+            if (inside.isEmpty() && s.mayTranslate && s.poor == null) translate()
             inside.sortedBy { rank(it.language) }.forEachIndexed { i, t -> entry(called(t.language, i), t.name, t.id == s.inner) { s.pick(t, false) } }
-            s.outer.filter { known(it.language) || it == s.picked }.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(called(code, i), listOfNotNull(w.addon, w.name).joinToString(" · "), w == s.picked) { s.pick(w) } } }
+            s.outer.filter { known(it.language) || it == s.picked }.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(if (w.made) "תרגום אוטומטי" + (t?.let { " · ${(it * 100).toInt()}%" } ?: "") else called(code, i), listOfNotNull(w.addon, w.name?.takeIf { !w.made }).joinToString(" · "), w == s.picked) { s.pick(w) } } }
         }
     }
     /** The language is said only where it isn't the usual one; otherwise one thinks of the sound. */
