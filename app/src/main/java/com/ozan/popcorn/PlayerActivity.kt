@@ -103,6 +103,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var root: FrameLayout
     private lateinit var screen: PlayerView
     private lateinit var words: WordsView
+    private lateinit var higher: WordsView         // what asks to stand at the head of the picture
     private lateinit var keys: LinearLayout
     private lateinit var cover: FrameLayout
     private lateinit var backdrop: Backdrop
@@ -113,9 +114,6 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var status: TextView
     private lateinit var scene: FrameLayout
     private lateinit var cells: List<ImageView>; private lateinit var strip: FrameLayout; private lateinit var veil: View
-    private lateinit var cells: List<ImageView>
-    private lateinit var strip: FrameLayout
-    private lateinit var veil: View
     private lateinit var glimpse: Glimpse
     private lateinit var ways: LinearLayout
     private lateinit var bar: TimeBar
@@ -256,6 +254,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             addView(View(context).apply { background = rounded(Color.TRANSPARENT, dp(9).toFloat(), dp(3), Color.WHITE) }, FrameLayout.LayoutParams(dp(CELL + 8), dp(134), Gravity.CENTER_HORIZONTAL).apply { topMargin = -dp(4) })
         }
         root.addView(scene, FrameLayout.LayoutParams(MATCH, dp(134), Gravity.TOP))
+        higher = WordsView(this); root.addView(higher, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply { setMargins(dp(60), dp(26), dp(60), 0) })
         root.addView(words, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(60), 0, dp(60), dp(30)) })
 
         soon = pill("") { sitting?.next?.let { n -> sitting?.go(n) } }.apply { visibility = View.GONE; isFocusable = false; icon(R.drawable.ic_next); setTextColor(NIGHT); background = rounded(CREAM, dp(19).toFloat()) }
@@ -276,7 +275,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         root.addView(panel, FrameLayout.LayoutParams(dp(430), MATCH, Gravity.START).apply { setMargins(dp(20), dp(20), dp(20), dp(20)) })
         size()
     }
-    private fun size() { words.textSize = 25f * Prefs.size / 100 }
+    private fun size() { words.textSize = 25f * Prefs.size / 100; higher.textSize = words.textSize / resources.displayMetrics.scaledDensity }
 
     override fun changed() {
         val s = sitting ?: return
@@ -351,7 +350,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         cells.forEachIndexed { n, v -> val at = slot + n - 2; v.visibility = if (at < 0 || at * 10.0 >= s.length) View.INVISIBLE else View.VISIBLE; val b = glimpse.picture(at); if (b == null) v.setImageDrawable(null) else v.setImageBitmap(b) }
     }
 
-    override fun words(text: String) { words.text = text }
+    override fun words(text: String, above: String) { words.text = text; higher.text = above }
     override fun pictures(cues: CueGroup?) { screen.subtitleView?.apply { visibility = if (cues == null) View.GONE else View.VISIBLE; setCues(cues?.cues ?: emptyList()) } }
     override fun say(text: String) { toast.text = text; toast.translationX = if (cover.visibility == View.VISIBLE) root.width * 0.26f else 0f;      // not over the poster
         toast.animate().cancel(); toast.animate().alpha(1f).setDuration(160).withEndAction { toast.animate().alpha(0f).setStartDelay(2600).setDuration(400).start() }.setStartDelay(0).start() }
@@ -513,7 +512,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         panel("כתוביות", true) {
             if (s.hasWords) entry("תזמון: ${if (s.delay > 0) "+" else ""}${"%.2f".format(java.util.Locale.US, s.delay)} שנ׳", if (s.synced) "סונכרן לבד. ימינה ושמאלה מזיזים" else "ימינה מאחר, שמאלה מקדים", turn = { s.shift(s.delay + it * 0.25) }) { s.shift(0.0); refill() }
             entry("גודל: ${Prefs.size}%", "ימינה מגדיל, שמאלה מקטין", turn = { Prefs.put("wordsSize", (Prefs.size + it * 10).coerceIn(60, 200)); size() }) {}
-            entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsLook", Prefs.nextFace); words.face(); refill() }
+            entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsLook", Prefs.nextFace); words.face(); higher.face(); refill() }
             entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
             if (s.showsSmart) smart(s)
             // Hebrew and English only; and one that doesn't say, since it may be Hebrew.

@@ -102,7 +102,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         fun changed()                       // something in the list of facts below
         fun say(text: String)               // a passing word
         fun note(head: String, text: String) // a card at the side, that stays long enough to be read
-        fun words(text: String)
+        fun words(text: String, above: String = "")
         fun pictures(cues: CueGroup?)       // words that are pictures, from inside the video
         fun suggest(why: String?)           // the Hebrew is poor: should it be translated? null: no more
         fun over()                          // the film ended, or there is nothing to go on to
@@ -187,7 +187,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private var sought = 0L
     private var stalls = ArrayList<Long>()
     private var work: Job? = null; private var patience: Job? = null; private var guardian: Job? = null; private var finding: Job? = null
-    private var said = ""
+    private var said = ""; private var saidAbove = ""
     private val now get() = SystemClock.elapsedRealtime()
 
     val time get() = if (stage == Stage.ON || stage == Stage.STARTING) max(0.0, player.currentPosition / 1000.0) else held ?: 0.0
@@ -585,7 +585,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun tick() {
         if (stage != Stage.ON) return
         val t = time
-        if (picked != null) { val w = Words.at(t - delay, cues); if (w != said) { said = w; ui.words(w) } }
+        if (picked != null) { val w = Words.at(t - delay, cues); val h = Words.at(t - delay, cues, true); if (w != said || h != saidAbove) { said = w; saidAbove = h; ui.words(w, h) } }
         val ep = episode
         if (!spansAsked && series && ep != null && length > 300 && details != null && Prefs.flag("skipIntro", true)) { spansAsked = true; scope.launch { val l = Skips.of(title, ep, title.imdb(details), length); if (episode == ep) spans = l } }
         skip = spans.firstOrNull { it.part != Skips.Part.CREDITS && it !== passed && t >= it.from && t < it.to - 2 }
@@ -608,7 +608,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     fun toggle() { if (player.playWhenReady) player.pause() else player.play() }
     fun seek(to: Double, rough: Boolean = false) {
         val t = max(0.0, if (length > 0) min(to, length - 1) else to)
-        sought = now; said = ""; ui.words("")
+        sought = now; said = ""; saidAbove = ""; ui.words("")
         player.setSeekParameters(if (rough) SeekParameters.CLOSEST_SYNC else SeekParameters.EXACT)
         player.seekTo((t * 1000).toLong())
     }
@@ -923,9 +923,11 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
             return
         }
         if (inner == null) return
-        val text = g.cues.mapNotNull { it.text?.toString() }.filter { it.isNotBlank() }
+        // One that asks for the head of the picture says so by its line.
+        fun top(c: androidx.media3.common.text.Cue) = c.line != androidx.media3.common.text.Cue.DIMEN_UNSET && (if (c.lineType == androidx.media3.common.text.Cue.LINE_TYPE_FRACTION) c.line in 0f..0.4f else c.line in 0f..6f)
+        fun said(top: Boolean) = g.cues.filter { top(it) == top }.mapNotNull { it.text?.toString() }.filter { it.isNotBlank() }.joinToString("\n") { Words.clean(it).lines().joinToString("\n") { l -> Words.straight(l) } }
         ui.pictures(g.takeIf { x -> x.cues.any { it.bitmap != null } })
-        ui.words(text.joinToString("\n") { Words.clean(it).lines().joinToString("\n") { l -> Words.straight(l) } })
+        ui.words(said(false), said(true))
     }
     /** By the owner. From then on nothing changes it by itself. */
     fun shift(to: Double) { byHand = true; synced = false; delay = Math.round(to.coerceIn(-300.0, 300.0) * 100) / 100.0; said = ""; ui.changed() }

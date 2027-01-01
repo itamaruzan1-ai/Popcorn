@@ -11,7 +11,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-data class Cue(val from: Double, val to: Double, val text: String)
+/** `top`: it asks to stand at the head of the picture, since something else is written at its foot. */
+data class Cue(val from: Double, val to: Double, val text: String, val top: Boolean = false)
 
 /** Reads SRT, VTT, ASS and MicroDVD. Hebrew files from before Unicode are recognised too. The same as on the phone. */
 object Words {
@@ -36,11 +37,11 @@ object Words {
     }
 
     /** What is said at this moment; two at once stand one over the other. */
-    fun at(t: Double, cues: List<Cue>): String {
+    fun at(t: Double, cues: List<Cue>, top: Boolean = false): String {
         var low = 0; var high = cues.size
         while (low < high) { val m = (low + high) / 2; if (cues[m].from <= t) low = m + 1 else high = m }
         val now = ArrayList<String>()
-        for (i in low - 1 downTo max(0, low - 6)) if (cues[i].to > t) now.add(0, cues[i].text)
+        for (i in low - 1 downTo max(0, low - 6)) if (cues[i].to > t && cues[i].top == top) now.add(0, cues[i].text)
         return now.distinct().joinToString("\n")
     }
 
@@ -96,9 +97,13 @@ object Words {
         return (if (dashHead) "- " else "") + p.words + tail + if (dashTail) "-" else ""
     }
 
+    private val high = Regex("""\{[^}]*\\(an[789]|a([567]|1[01])(?!\d))[^}]*\}"""); private val place = Regex("""\bline:(-?[\d.]+)(%?)""")
+    /** "{\\an8}" in SRT, "line:10%" in VTT. */
+    private fun high(text: String, more: String = ""): Boolean = high.containsMatchIn(text) || place.find(more)?.let { m -> val n = m.groupValues[1].toDoubleOrNull() ?: return@let false; if (m.groupValues[2] == "%") n < 45 else n in 0.0..6.0 } == true
+
     private fun srt(s: String): List<Cue> {
-        val out = ArrayList<Cue>(); var now: Pair<Double, Double>? = null; val lines = ArrayList<String>()
-        fun close() { now?.let { out += Cue(it.first, it.second, clean(lines.joinToString("\n"))) }; now = null; lines.clear() }
+        val out = ArrayList<Cue>(); var now: Pair<Double, Double>? = null; var more = ""; val lines = ArrayList<String>()
+        fun close() { now?.let { val l = lines.joinToString("\n"); out += Cue(it.first, it.second, clean(l), high(l, more)) }; now = null; lines.clear() }
         for (line in s.split('\n')) {
             val i = line.indexOf("-->")
             if (i >= 0) {
@@ -107,7 +112,7 @@ object Words {
                 if (lines.isNotEmpty() && lines.last().isNotEmpty() && (apart || lines.last().trim().toIntOrNull() != null)) lines.removeAt(lines.size - 1)
                 close()
                 val a = time(line.substring(0, i)); val b = time(line.substring(i + 3).trimStart().takeWhile { it != ' ' })
-                if (a != null && b != null) now = a to b
+                if (a != null && b != null) { now = a to b; more = line.substring(i + 3) }
             } else if (now != null) lines += line
         }
         close()
@@ -128,7 +133,12 @@ object Words {
     private val drawing = Regex("""\\p[1-9]""")
     private fun ass(s: String): List<Cue> {
         var order = listOf("layer", "start", "end", "style", "name", "marginl", "marginr", "marginv", "effect", "text"); var events = false; val out = ArrayList<Cue>()
+        // The place may be written in the style, in the line itself, or as a point on the picture.
+        var tall = 288.0; var shape = emptyList<String>(); val above = HashSet<String>(); val point = Regex("""\\(?:pos|move)\(\s*[-\d.]+\s*,\s*([-\d.]+)"""); val own = Regex("""\\an\d""")
         for (line in s.split('\n')) {
+            if (line.startsWith("PlayResY:")) line.substringAfter(':').trim().toDoubleOrNull()?.let { tall = it }
+            if (!events && line.startsWith("Format:")) shape = line.drop(7).split(',').map { it.trim().lowercase() }
+            if (!events && line.startsWith("Style:")) { val p = line.drop(6).split(',').map { it.trim() }; if (p.getOrNull(shape.indexOf("alignment")) in setOf("7", "8", "9")) p.getOrNull(shape.indexOf("name"))?.let { above += it } }
             if (line.startsWith("[")) { events = line.startsWith("[Events]"); continue }
             if (!events) continue
             if (line.startsWith("Format:")) order = line.drop(7).split(',').map { it.trim().lowercase() }
@@ -136,7 +146,9 @@ object Words {
                 val p = line.drop(9).split(",", limit = order.size); if (p.size != order.size || "start" !in order || "end" !in order) continue
                 val from = time(p[order.indexOf("start")]); val to = time(p[order.indexOf("end")])
                 if (from == null || to == null || drawing.containsMatchIn(p.last())) continue
-                out += Cue(from, to, clean(p.last().replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")))
+                val said = p.last(); val y = point.find(said)?.groupValues?.get(1)?.toDoubleOrNull()
+                val top = if (y != null) y < tall * 0.4 else if (own.containsMatchIn(said)) high(said) else p.getOrNull(order.indexOf("style"))?.trim() in above
+                out += Cue(from, to, clean(p.last().replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ")), top)
             }
         }
         return out

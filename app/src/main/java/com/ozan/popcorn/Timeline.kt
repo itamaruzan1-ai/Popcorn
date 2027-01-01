@@ -101,7 +101,7 @@ object Whole {
 
     private class Place(val at: Double, val by: Double)
     private fun fit(cues: List<Cue>, starts: List<Double>, speed: Double): Fit? {
-        val run = if (speed == 1.0) cues else cues.map { Cue(it.from * speed, it.to * speed, it.text) }
+        val run = if (speed == 1.0) cues else cues.map { Cue(it.from * speed, it.to * speed, it.text, it.top) }
         val places = ArrayList<Place>(); var asked = 0
         for (a in 0 until max(1, starts.size - 12) step 12) {
             val part = starts.subList(a, min(starts.size, a + 24)); if (part.size < 12) continue
@@ -118,7 +118,7 @@ object Whole {
             val a = sure[r - 1]; val b = sure[r]; val p = (t - a.at + a.by) / max(0.01, b.at - b.by - a.at + a.by)
             return if (abs(a.by - b.by) < 0.5) a.by + (b.by - a.by) * p.coerceIn(0.0, 1.0) else if (p < 0.5) a.by else b.by
         }
-        val placed = run.mapIndexed { i, c -> val d = by(c.from); i to Cue(max(0.0, c.from + d), max(0.1, c.to + d), c.text) }.sortedBy { it.second.from }; val out = placed.map { it.second }
+        val placed = run.mapIndexed { i, c -> val d = by(c.from); i to Cue(max(0.0, c.from + d), max(0.1, c.to + d), c.text, c.top) }.sortedBy { it.second.from }; val out = placed.map { it.second }
         var i = 0; var hit = 0
         for (c in out) { while (i + 1 < starts.size && abs(starts[i + 1] - c.from) <= abs(starts[i] - c.from)) i++; if (abs(starts[i] - c.from) <= 0.4) hit++ }
         return Fit(out, hit.toDouble() / max(1, min(out.size, starts.size)), sure[sure.size / 2].by, placed.map { it.first })
