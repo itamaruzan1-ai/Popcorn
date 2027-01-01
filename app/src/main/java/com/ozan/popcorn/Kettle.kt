@@ -82,14 +82,14 @@ class Corns {
         if (kernels.size > 40) return
         val g = 1.5f * height; val wide = pot.width(); val s = side(); val scale = r(0.85f, 1.2f); val x = pot.centerX() + s * wide * r(0.05f, 0.2f)
         val up = sqrt(2 * g * r(0.2f, 0.32f) * wide)
-        kernels += Kernel(x, pot.top + pot.height() * 0.16f, s * (wide * 0.56f - abs(x - pot.centerX())) / (2 * up / g) * r(1.02f, 1.4f), -up, 11.5f * scale, scale, r(0f, 6.28f), s * r(3f, 9f), Random.nextInt(4))
+        kernels += Kernel(x, pot.top + pot.height() * 0.16f, s * (wide * 0.56f - abs(x - pot.centerX())) / (2 * up / g) * r(1.02f, 1.4f), -up, 11.5f * scale, scale, r(0f, 6.28f), s * r(3f, 9f), Random.nextInt(16))
     }
     private fun pop() {
         if (kernels.size >= MOST) return
         val g = 1.5f * height; val wide = pot.width(); val scale = r(0.8f, 1.2f); val up = sqrt(2 * g * (60 + r(0f, 330f))); val air = 2 * up / g
         // Most go over the edge; one in seven falls back in.
         val far = if (Random.nextFloat() < 0.14f) r(0f, 0.2f) * wide else wide * 0.58f + Random.nextFloat() * max(20f, width * 0.6f - wide * 0.58f)
-        kernels += Kernel(pot.centerX() + r(-45f, 45f), pot.centerY() - 60 + r(0f, 60f), side() * far / air, -up, 11.5f * scale, scale, r(0f, 6.28f), r(-8f, 8f), kernels.size % 4)
+        kernels += Kernel(pot.centerX() + r(-45f, 45f), pot.centerY() - 60 + r(0f, 60f), side() * far / air, -up, 11.5f * scale, scale, r(0f, 6.28f), r(-8f, 8f), kernels.size % 16)
     }
 
     private fun tick(h: Float) {
@@ -189,8 +189,9 @@ class Corns {
  */
 class KettleView(c: Context, private val film: Boolean = false) : View(c) {
     private val back: Bitmap by lazy { BitmapFactory.decodeResource(resources, R.drawable.pot) }; private val front: Bitmap by lazy { BitmapFactory.decodeResource(resources, R.drawable.pot_front) }
-    private val grains by lazy { listOf(R.drawable.corn1, R.drawable.corn2, R.drawable.corn3, R.drawable.corn4).map { BitmapFactory.decodeResource(resources, it) } }
-    private val near by lazy { listOf(R.drawable.kernel1, R.drawable.kernel2, R.drawable.kernel3, R.drawable.kernel4).map { BitmapFactory.decodeResource(resources, it) } }
+    /** The corn of the illustrator, sixteen of them. */
+    private val near by lazy { List(16) { i -> context.assets.open("bag/k%02d.webp".format(java.util.Locale.US, i + 1)).use { BitmapFactory.decodeStream(it) } } }
+    private val grains get() = small
     private val small by lazy { near.map { Bitmap.createScaledBitmap(it, dp(46), dp(46), true) } }
     /** The other look of the same wait, when it was chosen in the settings. */
     private var bag: Bag? = null
@@ -295,7 +296,7 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
             val place = (i % 17) / 8f - 1; val row = (i / 17).toFloat(); val depth = (1 - full) * side * 2 + place * place * side * 0.5f - (2 - row) * side * 0.4f
             val beat = 1.5f + 2.2f * chance(i, 8.0); val own = (t + 9 * chance(i, 9.0)) / beat; val u = (own - floor(own)) * beat / 0.42f
             val hop = if (t > 0.8f && u < 1) 4 * u * (1 - u) * side * (0.5f + 1.1f * chance(i + own.toInt() * 51, 10.0)) else 0f
-            stamp(c, grains[i % 4], middle + place * half + (chance(i, 3.0) - 0.5f) * side * 0.5f, rim + side * 0.45f + depth + (chance(i, 4.0) - 0.5f) * side * 0.3f - hop, 6.28f * chance(i, 5.0) + (if (hop > 0) 1.4f * u else 0f), side, alpha)
+            stamp(c, grains[i % 16], middle + place * half + (chance(i, 3.0) - 0.5f) * side * 0.5f, rim + side * 0.45f + depth + (chance(i, 4.0) - 0.5f) * side * 0.3f - hop, 6.28f * chance(i, 5.0) + (if (hop > 0) 1.4f * u else 0f), side, alpha)
         }
         val high = pot.top - pot.width() * 0.62f
         for (n in 0 until 60) {
@@ -308,7 +309,7 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
                 if (s <= 0 || s >= 1) continue
                 val from = if (right) w + 24 else -24f; val to = middle + (if (right) 1 else -1) * half * (0.5f + 0.45f * chance(i, 2.0))
                 val y0 = high + aim + 46 * (chance(i, 6.0) - 0.5f); val y1 = rim + side * 0.6f
-                stamp(c, grains[i % 4], from + (to - from) * s, y0 - 34 * s + (y1 - y0 + 34) * s * s, 6.28f * chance(i, 7.0) + (if (right) -5 else 5) * s, side, alpha)
+                stamp(c, grains[i % 16], from + (to - from) * s, y0 - 34 * s + (y1 - y0 + 34) * s * s, 6.28f * chance(i, 7.0) + (if (right) -5 else 5) * s, side, alpha)
             }
         }
     }
@@ -321,7 +322,7 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
             val i = k + luck; val p = (t - (0.45f + k * 1.35f + 0.95f * chance(i, 24.0))) / (0.8f + 0.55f * chance(i, 25.0))
             if (p <= 0 || p >= 1) continue
             val close = 1 / (1 - (0.72f + 0.1f * chance(i, 26.0)) * p); val angle = k * 2.4f + 6.28f * chance(luck, 20.0) + 1.5f * chance(i, 21.0); val far = (0.85f + 0.5f * chance(i, 22.0)) * (close - 1)
-            stamp(c, near[k % 4], w * (0.5f + 0.13f * cos(angle) * far), pot.centerY() + h * 0.08f * sin(angle) * far - 34 * sin(p * PI.toFloat()), (chance(i, 23.0) - 0.5f) * 10.5f * p, 40 * (0.45f + 0.3f * chance(i, 27.0)) * close, alpha * min(1f, p / 0.12f) * min(1f, (1 - p) / 0.1f))
+            stamp(c, near[k % 16], w * (0.5f + 0.13f * cos(angle) * far), pot.centerY() + h * 0.08f * sin(angle) * far - 34 * sin(p * PI.toFloat()), (chance(i, 23.0) - 0.5f) * 10.5f * p, 40 * (0.45f + 0.3f * chance(i, 27.0)) * close, alpha * min(1f, p / 0.12f) * min(1f, (1 - p) / 0.1f))
         }
     }
 }
