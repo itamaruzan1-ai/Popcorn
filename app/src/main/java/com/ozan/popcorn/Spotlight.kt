@@ -60,7 +60,7 @@ val RED = Color.rgb(229, 40, 52)
 class Scene(val bitmap: Bitmap, val at: Float)
 
 object Scenes {
-    private val kept = object : LruCache<String, Scene>(36 * 1024) { override fun sizeOf(k: String, v: Scene) = v.bitmap.byteCount / 1024 }
+    private val kept = object : LruCache<String, Scene>(56 * 1024) { override fun sizeOf(k: String, v: Scene) = v.bitmap.byteCount / 1024 }
     private val logos = object : LruCache<String, Bitmap>(8 * 1024) { override fun sizeOf(k: String, v: Bitmap) = v.byteCount / 1024 }
     private val one = Mutex()           // the faces are looked for one by one: the streamer has other things to do
 
@@ -72,7 +72,7 @@ object Scenes {
         return ((r as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
     }
     suspend fun of(c: Context, path: String, wide: Boolean): Scene? = withContext(Dispatchers.Default) {
-        kept.get(path) ?: bitmap(c, Tmdb.image(path, if (wide) "w780" else "w500")!!, true)?.let { b -> Scene(b, if (wide) one.withLock { runCatching { eye(b) }.getOrDefault(0.5f) } else 0.5f).also { kept.put(path, it) } }
+        kept.get(path) ?: bitmap(c, Tmdb.image(path, if (wide) "w780" else "w500")!!, false)?.let { b -> Scene(b, if (wide) one.withLock { runCatching { eye(b) }.getOrDefault(0.5f) } else 0.5f).also { kept.put(path, it) } }
     }
     /** The title's own name as it is drawn, without the empty room around it. */
     suspend fun logo(c: Context, t: Title): Bitmap? = withContext(Dispatchers.Default) {
@@ -159,8 +159,8 @@ fun Context.stickerView(s: Sticker) = label(13f, Color.WHITE, R.font.rubik_mediu
 
 /** One picture. Closed, a part of it stands like a poster; in focus the same picture opens to its whole width, and nothing in it moves or jumps.
  *  It always has its full size, and draws only as much as is open, so opening costs no new layout. */
-class StretchView(c: Context) : View(c) {
-    private val full = dp(BROAD).toFloat(); private val shut = dp(NARROW).toFloat(); private val round = dp(8).toFloat()
+class StretchView(c: Context, private val flat: Int = 0) : View(c) {
+    private val full = dp(if (flat > 0) flat else BROAD).toFloat(); private val shut = dp(if (flat > 0) flat else NARROW).toFloat(); private val round = dp(8).toFloat()
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG); private val shade = Paint(Paint.ANTI_ALIAS_FLAG); private val plain = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val empty = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CARD }
     private val frame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(3).toFloat(); color = Color.WHITE }
@@ -199,7 +199,7 @@ class StretchView(c: Context) : View(c) {
         fading = ValueAnimator.ofFloat(still, to).apply { duration = if (on) 500 else 260; addUpdateListener { still = it.animatedValue as Float; invalidate() }; start() }
     }
 
-    private fun mix(a: Float, b: Float) = a + (b - a) * open
+    private fun mix(a: Float, b: Float) = if (flat > 0) a else a + (b - a) * open
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { dark = LinearGradient(0f, h * 0.45f, 0f, h.toFloat(), 0x00000000, 0xC8000000.toInt(), Shader.TileMode.CLAMP); shade.shader = dark }
 
     override fun onDraw(k: Canvas) {
@@ -215,11 +215,11 @@ class StretchView(c: Context) : View(c) {
         }
         shade.alpha = (255 * (0.55f + 0.45f * still)).toInt(); k.drawRoundRect(r, round, round, shade)
         val foot = h - dp(14) - (if (share > 0) dp(8) else 0); val mark = label != null
-        title(k, x, w, foot - (if (mark) dp(18) * (1 - open) else 0f))
+        title(k, x, w, foot - (if (mark) dp(18) * (if (flat > 0) 1f else 1 - open) else 0f))
         if (place != null && open < 1) number(k, x, w)
-        if (mark && open < 1) tag(k, x, w, h)
-        if (open > 0.5f) sticker?.let { sticker(k, it, x + dp(14), foot, ((open - 0.5f) * 510).toInt()) }
-        if (share > 0) { k.save(); path.rewind(); path.addRoundRect(r, round, round, android.graphics.Path.Direction.CW); k.clipPath(path); val y = h - dp(5); plain.color = 0xCCE8E8EC.toInt(); k.drawRect(x, y, full, h, plain); plain.color = RED; k.drawRect(x, y, x + w * share, h, plain); k.restore() }
+        if (mark && (open < 1 || flat > 0)) tag(k, x, w, h)
+        if (open > 0.5f && flat == 0) sticker?.let { sticker(k, it, x + dp(14), foot, ((open - 0.5f) * 510).toInt()) }
+        if (share > 0) { k.save(); path.rewind(); path.addRoundRect(r, round, round, android.graphics.Path.Direction.CW); k.clipPath(path); val y = h - dp(5) - dp(3) * open; plain.color = 0xCCE8E8EC.toInt(); k.drawRect(x, y, full, h, plain); plain.color = RED; k.drawRect(x, y, x + w * share, h, plain); k.restore() }
         if (seen) { plain.color = 0xB3000000.toInt(); k.drawCircle(x + dp(20), dp(20).toFloat(), dp(12).toFloat(), plain); context.getDrawable(R.drawable.ic_eye)?.apply { setBounds(x.toInt() + dp(12), dp(12), x.toInt() + dp(28), dp(28)); draw(k) } }
         if (open > 0) { frame.alpha = (255 * open).toInt(); val i = frame.strokeWidth / 2; r.inset(i, i); k.drawRoundRect(r, round - i, round - i, frame) }
     }
@@ -235,8 +235,8 @@ class StretchView(c: Context) : View(c) {
             plain.color = Color.BLACK; plain.alpha = 255; r2.set(cx - lw / 2, foot - lh, cx + lw / 2, foot); k.drawBitmap(b, null, r2, plain)
         } else {
             val a = shutName; val o = openName
-            if (a != null && open < 0.5f) { big.alpha = (255 * (1 - open * 2)).toInt(); k.save(); k.translate(x + (w - a.width) / 2, foot - a.height); a.draw(k); k.restore() }
-            if (o != null && open >= 0.5f) { big.alpha = (255 * (open * 2 - 1)).toInt(); k.save(); k.translate(full - dp(16) - o.width, foot - o.height); o.draw(k); k.restore() }
+            if (a != null && (open < 0.5f || flat > 0)) { big.alpha = if (flat > 0) 255 else (255 * (1 - open * 2)).toInt(); k.save(); k.translate(x + (w - a.width) / 2, foot - a.height); a.draw(k); k.restore() }
+            if (o != null && open >= 0.5f && flat == 0) { big.alpha = (255 * (open * 2 - 1)).toInt(); k.save(); k.translate(full - dp(16) - o.width, foot - o.height); o.draw(k); k.restore() }
             big.alpha = 255
         }
     }
@@ -249,7 +249,7 @@ class StretchView(c: Context) : View(c) {
     }
     private val path = android.graphics.Path()
     private fun tag(k: Canvas, x: Float, w: Float, h: Float) {
-        val s = label ?: return; val tw = tag.measureText(s) + dp(18); val a = ((1 - open) * 255).toInt(); val c = x + w / 2; val y = h - dp(23)
+        val s = label ?: return; val tw = tag.measureText(s) + dp(18); val a = if (flat > 0) 255 else ((1 - open) * 255).toInt(); val c = x + w / 2; val y = h - dp(23)
         plain.color = Color.rgb(214, 32, 46); plain.alpha = a; val q = dp(5).toFloat(); path.rewind(); path.addRoundRect(c - tw / 2, y, c + tw / 2, h, floatArrayOf(q, q, q, q, 0f, 0f, 0f, 0f), android.graphics.Path.Direction.CW); k.drawPath(path, plain)
         tag.alpha = a; k.drawText(s, c - tw / 2 + dp(9), y + dp(11.5f.toInt()) - (tag.descent() + tag.ascent()) / 2, tag)
     }
@@ -313,7 +313,7 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
     private fun make() = WebView(a).also { w ->
         w.settings.javaScriptEnabled = true; w.settings.mediaPlaybackRequiresUserGesture = false; w.settings.domStorageEnabled = true; w.setBackgroundColor(Color.BLACK); w.isFocusable = false
         w.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        w.webChromeClient = object : WebChromeClient() { override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
+        w.webChromeClient = object : WebChromeClient() { override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { if ("state" in m.message() || "wall" in m.message() || "refused" in m.message()) android.util.Log.i("Popcorn", "teaser: " + m.message().take(200)); return true }; override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
         w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: WebView, url: String?) { if (plays != null) { if (!Prefs.flag("teaserSound", true)) v.evaluateJavascript("window.quiet=1", null); v.evaluateJavascript(TRAILER_EYES, null) } } }
         w.addJavascriptInterface(Ears(), "app"); addView(w, LayoutParams(MATCH, MATCH)); web = w
     }
@@ -347,8 +347,8 @@ class Billboard(private val a: MainActivity, private val scope: CoroutineScope, 
     private val meta = a.label(13.5f, Color.WHITE, R.font.rubik_medium)
     private val story = a.label(14f, 0xFFD8D8DC.toInt(), lines = 2).apply { setLineSpacing(0f, 1.15f) }
     private val marks = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
-    private val play = a.key("הפעל", R.drawable.ic_play, true) { title?.let(go) }
-    private val more = a.key("מידע נוסף", null, false) { title?.let(about) }
+    val play = a.key("הפעל", R.drawable.ic_play, true) { title?.let(go) }
+    val more = a.key("מידע נוסף", null, false) { title?.let(about) }
     private val box = FrameLayout(a).apply {
         roundCorners(dp(14))
         addView(picture, LayoutParams(MATCH, MATCH))

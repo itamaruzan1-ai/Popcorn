@@ -110,6 +110,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
     init {
+        kinds[Kind.MOVIE].id = View.generateViewId(); listOf(board.play, board.more).forEach { it.nextFocusUpId = kinds[Kind.MOVIE].id }
         // The trailer of the great picture, while one stands on its keys.
         board.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             fun inside(v: View?): Boolean { var x: View? = v; while (x != null) { if (x === board) return true; x = x.parent as? View }; return false }
@@ -175,7 +176,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
     private fun build() {
         if (rails.isEmpty()) return
         // Another one of the first every few hours, and not what was seen already.
-        if (board.title?.kind != kind) rails.first().items.take(8).filter { it.backdrop != null }.let { l -> l.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked }.ifEmpty { l } }
+        if (board.title?.kind != kind) (rails.firstOrNull { it.id == "athome" } ?: rails.first()).items.take(8).filter { it.backdrop != null }.let { l -> l.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked }.ifEmpty { l } }
             .let { l -> if (l.isNotEmpty()) { board.show(l[((System.currentTimeMillis() / 10_800_000) % l.size).toInt()]); if (board.hasFocus()) lift() } }
         val rows = arrayListOf<Row>(head)
         val recent = Store.recents().filter { it.title.kind == kind && !(kind.movies && Store.isSeen(it.title)) }.take(20)
@@ -375,63 +376,95 @@ class CategoryScreen(a: MainActivity, private val filter: Filter, private val ki
     override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) }
 }
 
+/** The letters stand here on the page, so that a word is written with the arrows alone. The voice and the phone's keyboard still work. */
 class SearchScreen(a: MainActivity) : Screen(a), Actions {
     private val items = ItemsAdapter(this)
-    private val grid = posterGrid(a, items).apply { horizontalSpacing = a.dp(4); verticalSpacing = a.dp(12); setPadding(a.dp(39), a.dp(2), a.dp(39), a.dp(40)) }
-    private val note = a.label(16f, DIM, R.font.rubik_medium)
+    private val grid = posterGrid(a, items).apply { setNumColumns(4); horizontalSpacing = a.dp(12); verticalSpacing = a.dp(12); setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(40)); windowAlignmentOffset = a.dp(6) }
+    private val note = a.label(20f, CREAM, R.font.rubik_bold)
     private val waiting = Waiting(a)
-    private var job: Job? = null
-    private val keyboard get() = a.getSystemService(InputMethodManager::class.java)
+    private var job: Job? = null; private var hebrew = true; private var liked: List<Title> = emptyList()
+    private val system get() = a.getSystemService(InputMethodManager::class.java)
     private val field = EditText(a).apply {
-        hint = "שם הסרט או הסדרה"; setHintTextColor(DIM); setTextColor(CREAM); textSize = 20f; typeface = resources.getFont(R.font.rubik_medium)
+        hint = "סרט, סדרה"; setHintTextColor(0xFF77777E.toInt()); setTextColor(Color.WHITE); textSize = 18f; typeface = resources.getFont(R.font.rubik_medium); showSoftInputOnFocus = false
         isSingleLine = true; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        background = rounded(Color.parseColor("#26FFFFFF"), dp(24).toFloat()); foreground = a.ring(24); setPadding(dp(24), 0, dp(24), 0); gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        background = rounded(0xFF1B1B1F.toInt(), dp(8).toFloat()); foreground = a.ring(8); setPadding(dp(14), 0, dp(14), 0); gravity = Gravity.CENTER_VERTICAL or Gravity.START; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) = search(s.toString().trim())
         })
-        setOnClickListener { keyboard.showSoftInput(this, 0) }
-        setOnEditorActionListener { _, _, _ -> keyboard.hideSoftInputFromWindow(windowToken, 0); if (items.itemCount > 0) grid.requestFocus(); true }
+        setOnClickListener { system.showSoftInput(this, InputMethodManager.SHOW_FORCED) }
+        setOnEditorActionListener { _, _, _ -> system.hideSoftInputFromWindow(windowToken, 0); if (items.itemCount > 0) grid.requestFocus(); true }
     }
-    override val view = LinearLayout(a).apply {
-        orientation = LinearLayout.VERTICAL; clipChildren = false
+    private val board = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+    private val ideas = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+    private var first: View? = null
+
+    private fun key(name: String, icon: Int? = null, say: String = name, press: () -> Unit) = a.label(17f, Color.WHITE, R.font.rubik_medium).apply {
+        text = name; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; isFocusable = true; isClickable = true; contentDescription = say; if (icon != null) { icon(icon); setPadding(dp(SIDE - 9), 0, 0, 0) }
+        background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(5).toFloat())); addState(intArrayOf(), rounded(0xFF2A2A30.toInt(), dp(5).toFloat())) }
+        setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, Color.WHITE))); setOnClickListener { press() }
+    }
+    private fun write(s: String) { field.append(s) }
+    private fun wipe() { field.text.let { if (it.isNotEmpty()) it.delete(it.length - 1, it.length) } }
+    /** Rows of six, in the order of the alphabet. */
+    private fun letters(focus: Int = -1) {
+        board.removeAllViews()
+        fun row(l: List<Pair<View, Int>>) = board.addView(LinearLayout(a).apply { clipChildren = false; l.forEach { (v, n) -> addView(v, LinearLayout.LayoutParams(dp(SIDE * n + 4 * (n - 1)), dp(34)).apply { marginEnd = dp(4) }) } }, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = a.dp(4) })
+        val change = key(if (hebrew) "abc" else "אבג", say = "החלפת שפה") { hebrew = !hebrew; letters(0) }
+        row(listOf(change to 2, key("רווח") { write(" ") } to 2, key("⌫", say = "מחיקה") { wipe() }.apply { setOnLongClickListener { field.setText(""); true } } to 2))
+        val all = (if (hebrew) "אבגדהוזחטיכךלמםנןסעפףצץקרשת'״" else "abcdefghijklmnopqrstuvwxyz'&-").map { c -> key("$c") { write("$c") } }
+        all.chunked(6).forEach { r -> row(r.map { it to 1 }) }
+        "1234567890".map { c -> key("$c") { write("$c") } }.chunked(5).forEach { r -> row(r.map { it to 1 }) }
+        first = all.first(); if (focus == 0) change.requestFocus()
+    }
+    private fun idea(name: String, click: () -> Unit) = a.label(15f, CREAM, R.font.rubik_medium).apply {
+        text = name; isFocusable = true; isClickable = true; gravity = Gravity.CENTER_VERTICAL or Gravity.START; setPadding(dp(12), 0, dp(12), 0)
+        background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(6).toFloat())) }
+        setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, 0xFFC9C9CF.toInt()))); setOnClickListener { click() }
+    }
+    private fun offer(l: List<Pair<String, () -> Unit>>) { if (ideas.hasFocus()) return; ideas.removeAllViews(); l.forEach { (n, f) -> ideas.addView(idea(n, f), LinearLayout.LayoutParams(MATCH, a.dp(31))) } }
+
+    override val view = FrameLayout(a).apply {
+        clipChildren = false
         addView(LinearLayout(a).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(26), dp(48), dp(8)); clipChildren = false; clipToPadding = false
-            addView(field, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(12) }); addView(a.pill("חיפוש בקול") { a.listen() }, LinearLayout.LayoutParams(WRAP, dp(38)))
-        }, LinearLayout.LayoutParams(MATCH, WRAP))
-        addView(note, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(48), dp(8), dp(48), 0) })
-        addView(FrameLayout(a).apply { clipChildren = false; addView(grid, FrameLayout.LayoutParams(MATCH, MATCH)); addView(waiting, FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(36) }) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            orientation = LinearLayout.VERTICAL; clipChildren = false
+            addView(LinearLayout(a).apply { clipChildren = false; addView(field, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }); addView(key("", R.drawable.ic_dubbed, "חיפוש בקול") { a.listen() }.apply { setPadding(dp(12), 0, dp(12), 0); compoundDrawablePadding = 0 }, LinearLayout.LayoutParams(dp(42), dp(42))) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) })
+            addView(board, LinearLayout.LayoutParams(WRAP, WRAP)); addView(ideas, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
+        }, FrameLayout.LayoutParams(dp(SIDE * 6 + 20), MATCH, Gravity.START).apply { marginStart = dp(48); topMargin = dp(28) })
+        addView(note, FrameLayout.LayoutParams(dp(560), WRAP, Gravity.START).apply { marginStart = dp(LEFT + 8); topMargin = dp(34) })
+        addView(FrameLayout(a).apply { addView(grid, FrameLayout.LayoutParams(MATCH, MATCH)); addView(waiting, FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(30) }) }, FrameLayout.LayoutParams(dp(FLAT * 4 + 36 + 16), MATCH, Gravity.START).apply { marginStart = dp(LEFT); topMargin = dp(70) })
     }
 
     override fun shown(first: Boolean) {
         if (!first) { items.refresh(); return }
-        search("")
-        field.requestFocus()
-        field.postDelayed({ keyboard.showSoftInput(field, 0) }, 300)
+        letters(); search(""); this.first?.requestFocus()
+        scope.launch { liked = withContext(Dispatchers.IO) { Kind.entries.pmap { Discovery.hot(it) } }.let { (m, s) -> (0 until maxOf(m.size, s.size)).flatMap { listOfNotNull(m.getOrNull(it), s.getOrNull(it)) } }; if (field.text.isBlank()) search("") }
     }
-    override fun heard(text: String) { field.setText(text); field.setSelection(field.text.length) }
+    override fun heard(text: String) { field.setText(text); field.setSelection(field.text.length); grid.requestFocus() }
+    private fun card(t: Title) = Item.Card(t.copy(place = null), flat = true)
 
     private fun search(q: String) {
         job?.cancel()
         if (q.length < 2) {
-            waiting.gone()
-            val list = (Store.recents().map { it.title } + Store.wanted()).distinctBy { it.key }.take(30)
-            note.text = if (list.isEmpty()) "" else "פתחת לאחרונה, והרשימה שלך"
-            items.reset(list.map { Item.Poster(it, named = true) })
+            waiting.gone(); note.text = "מומלצים בשבילך"
+            items.reset((liked.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked } + Store.wanted() + Store.recents().map { it.title }).distinctBy { it.key }.take(32).map(::card))
+            offer(listOf(Filter.comedy, Filter.action, Filter.family, Filter.horror).map { f -> f.title to { a.push(CategoryScreen(a, f, Kind.MOVIE)) } })
             return
         }
         job = scope.launch {
             delay(280)
             val list = withContext(Dispatchers.IO) { Tmdb.search(q) }
-            items.reset(list.map { Item.Poster(it, named = true) })
+            items.reset(list.map(::card)); grid.selectedPosition = 0
             note.text = if (list.isEmpty()) "" else "תוצאות עבור \"$q\""
+            offer(list.take(4).map { t -> sided(t.name) to { title(t) } })
             if (list.isEmpty()) waiting.nothing("לא מצאתי \"$q\"") else waiting.gone()
         }
     }
-    override fun click(item: Item) { if (item is Item.Poster) title(item.title) }
-    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) }
+    override fun click(item: Item) { item.title()?.let(::title) }
+    override fun hold(item: Item) { item.title()?.let(::quickPlay) }
+    override fun back(): Boolean = if (grid.hasFocus()) { first?.requestFocus(); true } else false
+    private companion object { const val SIDE = 39; const val LEFT = 324 }
 }
 
 // MARK: - one title

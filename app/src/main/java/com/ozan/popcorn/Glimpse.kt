@@ -22,7 +22,7 @@ import kotlin.math.abs
  * this one opens its pictures with the processor, and prefers a light, plain version of the same film where there is one.
  */
 @OptIn(UnstableApi::class)
-class Glimpse(private val c: Context, private val stage: ViewGroup, private val shown: (Bitmap) -> Unit) {
+class Glimpse(private val c: Context, private val stage: ViewGroup, private val shown: () -> Unit) {
     private var player: ExoPlayer? = null
     private var glass: TextureView? = null
     private var files: List<Source> = emptyList()
@@ -62,22 +62,25 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
         val g = glass ?: return
         if (g.isAvailable && g.width > 0) runCatching { g.getBitmap(g.width, g.height) }.getOrNull()?.let { b ->
             if (kept.size > 90) kept.clear()
-            kept[(asked / 10).toInt()] = b
-            if (abs(asked - latest) < 45 || want == null) shown(b)
+            kept[(asked / 10).toInt()] = b; shown()
         }
         busy = false; go()
     }
     private var latest = 0.0
+    private var looking = false
+    fun rest() { looking = false; want = null }
+    fun picture(place: Int): Bitmap? = kept[place]
     /** One jump at a time; what was passed over meanwhile is skipped. */
     fun look(at: Double) {
-        latest = at; val place = (at / 10).toInt()
-        kept[place]?.let { want = null; return shown(it) }
-        kept.keys.minByOrNull { abs(it - place) }?.takeIf { abs(it - place) <= 6 }?.let { shown(kept[it]!!) }
-        want = at; go()
+        latest = at; val place = (at / 10).toInt(); looking = true
+        if (kept[place] == null) want = at
+        go()
     }
     private fun go() {
-        val p = player ?: return; val to = want ?: return
+        val p = player ?: return
         if (busy || !ready) return
+        // The one that is looked at, and then those beside it.
+        val to = want ?: (if (looking) listOf(0, 1, -1, 2, -2, 3, -3).map { (latest / 10).toInt() + it }.firstOrNull { it >= 0 && it * 10.0 < length && kept[it] == null }?.let { it * 10.0 + 0.5 } else null) ?: return
         want = null; busy = true; asked = to; p.seekTo((to * 1000).toLong())
     }
     private fun stop() { player?.release(); player = null; glass?.let { stage.removeView(it) }; glass = null; busy = false; ready = false }

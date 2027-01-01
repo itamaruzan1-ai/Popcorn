@@ -141,8 +141,8 @@ object Prefs {
     val patience get() = number("smartWait", 8)
     val imax get() = flag("preferImax", true)
     val size get() = number("wordsSize", 100)
-    val face get() = text("wordsFace", "arial")
-    private val faces = listOf("arial" to "Arial", "system" to "רגיל, כמו ב-Nuvio", "heebo" to "Heebo", "rubik" to "Rubik")
+    val face get() = text("wordsLook", "clean")
+    private val faces = listOf("clean" to "נקי, כמו בסטרימינג", "arial" to "Arial", "system" to "רגיל, כמו ב-Nuvio", "heebo" to "Heebo", "rubik" to "Rubik")
     val faceName get() = faces.firstOrNull { it.first == face }?.second ?: faces[0].second
     val nextFace get() = faces[(faces.indexOfFirst { it.first == face } + 1) % faces.size].first
     val rate get() = flag("matchRate", false)

@@ -52,11 +52,16 @@ class WordsView(c: Context) : TextView(c) {
         setTextColor(Color.WHITE); setLineSpacing(0f, 1.08f); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
     }
     /** The usual one has the shape and the widths of Arial, bold, as on the phone. */
-    fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); "system" -> android.graphics.Typeface.DEFAULT; else -> ResourcesCompat.getFont(context, R.font.liberation_bold) } }
+    fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); "system" -> android.graphics.Typeface.DEFAULT; "arial" -> ResourcesCompat.getFont(context, R.font.liberation_bold); else -> ResourcesCompat.getFont(context, R.font.words_clean) } }
     private var drawing = false
     override fun invalidate() { if (!drawing) super.invalidate() }
     override fun onDraw(c: Canvas) {
         drawing = true
+        if (Prefs.face == "clean") {
+            // As on the streaming services: plain white letters with a hair of a dark edge, and no shade.
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = textSize * 0.07f; paint.strokeJoin = Paint.Join.ROUND
+            setTextColor(0xF2000000.toInt()); super.onDraw(c); paint.style = Paint.Style.FILL; setTextColor(Color.WHITE); super.onDraw(c); drawing = false; return
+        }
         paint.style = Paint.Style.STROKE; paint.strokeWidth = textSize * 0.16f; paint.strokeJoin = Paint.Join.ROUND
         setTextColor(Color.BLACK); super.onDraw(c)
         paint.style = Paint.Style.FILL
@@ -71,13 +76,13 @@ class TimeBar(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     init { isFocusable = true; layoutDirection = LAYOUT_DIRECTION_LTR }
     override fun onDraw(c: Canvas) {
-        val h = dp(if (isFocused) 7 else 4).toFloat(); val y = height / 2f; val w = width.toFloat()
+        val h = dp(if (isFocused) 5 else 4).toFloat(); val y = height / 2f; val w = width.toFloat()
         fun bar(to: Double, color: Int) { p.color = color; if (to > 0) c.drawRoundRect(0f, y - h / 2, (w * to.coerceIn(0.0, 1.0)).toFloat().coerceAtLeast(h), y + h / 2, h / 2, h / 2, p) }
-        bar(1.0, 0x33FFFFFF)
+        bar(1.0, 0x59FFFFFF)
         if (length <= 0) return
-        bar(ready / length, 0x55FFFFFF); val at = (goal ?: time) / length
-        bar(at, CORN)
-        p.color = Color.WHITE; c.drawCircle((w * at.coerceIn(0.0, 1.0)).toFloat(), y, dp(if (isFocused) 8 else 5).toFloat(), p)
+        bar(ready / length, 0xB3FFFFFF.toInt()); val at = (goal ?: time) / length
+        bar(at, RED)
+        if (isFocused && goal == null) { p.color = RED; c.drawCircle((w * at.coerceIn(0.0, 1.0)).toFloat(), y, dp(7).toFloat(), p) }
     }
 }
 
@@ -85,6 +90,7 @@ class TimeBar(c: Context) : View(c) {
 class PlayerActivity : Activity(), Sitting.Ui, Playing {
     companion object {
         private var order: Order? = null
+        private const val CELL = 224
         private const val GONE = "אין אינטרנט. ממשיך לבד כשהוא יחזור"
         fun open(c: Context, o: Order) {
             order = o
@@ -106,8 +112,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var kettle: KettleView
     private lateinit var status: TextView
     private lateinit var scene: FrameLayout
-    private lateinit var sceneArt: ImageView
-    private lateinit var sceneTime: TextView
+    private lateinit var cells: List<ImageView>; private lateinit var strip: FrameLayout; private lateinit var veil: View
+    private lateinit var cells: List<ImageView>
+    private lateinit var strip: FrameLayout
+    private lateinit var veil: View
     private lateinit var glimpse: Glimpse
     private lateinit var ways: LinearLayout
     private lateinit var bar: TimeBar
@@ -205,7 +213,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         name = label(38f, CREAM, R.font.rubik_black).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
         line = label(16f, CORN, R.font.rubik_medium).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }
         status = label(16f, CREAM, R.font.rubik_medium, 2).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; alpha = 0.8f }
-        glimpse = Glimpse(this, root) { b -> if (goal != null) sceneArt.setImageBitmap(b) }
+        glimpse = Glimpse(this, root) { if (goal != null) pictures() }
         ways = LinearLayout(this).apply {
             gravity = Gravity.CENTER; clipChildren = false; visibility = View.GONE
             listOf(pill("לנסות שוב") { sitting?.again() }, pill("בחירת מקור") { sources() }, pill("חזרה") { finish() }).forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) }
@@ -239,11 +247,15 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }); addView(facts, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
         }
         root.addView(keys, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-        // The scene over the time line, while it moves.
-        sceneArt = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF121214.toInt()); roundCorners(dp(10)); foreground = rounded(Color.TRANSPARENT, dp(10).toFloat(), dp(2), 0xE6FFFFFF.toInt()) }
-        sceneTime = label(17f, CREAM, R.font.rubik_bold).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK) }
-        scene = FrameLayout(this).apply { visibility = View.GONE; clipChildren = false; addView(sceneArt, FrameLayout.LayoutParams(dp(224), dp(126))); addView(sceneTime, FrameLayout.LayoutParams(dp(224), WRAP, Gravity.BOTTOM)) }
-        root.addView(scene, FrameLayout.LayoutParams(dp(224), dp(152), Gravity.TOP or Gravity.LEFT))
+        // A strip of scenes over the time line, while it moves. The one in the middle is where the film will go on.
+        veil = View(this).apply { setBackgroundColor(0x99000000.toInt()); alpha = 0f }; root.addView(veil, root.indexOfChild(keys), FrameLayout.LayoutParams(MATCH, MATCH))
+        cells = List(5) { ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF1B1B1F.toInt()); roundCorners(dp(6)) } }
+        strip = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; clipChildren = false; cells.forEachIndexed { n, v -> addView(v, FrameLayout.LayoutParams(dp(CELL), dp(126), Gravity.CENTER_HORIZONTAL).apply { }); v.translationX = (n - 2) * dp(CELL + 6).toFloat() } }
+        scene = FrameLayout(this).apply {
+            visibility = View.GONE; clipChildren = false; addView(strip, FrameLayout.LayoutParams(MATCH, dp(126)))
+            addView(View(context).apply { background = rounded(Color.TRANSPARENT, dp(9).toFloat(), dp(3), Color.WHITE) }, FrameLayout.LayoutParams(dp(CELL + 8), dp(134), Gravity.CENTER_HORIZONTAL).apply { topMargin = -dp(4) })
+        }
+        root.addView(scene, FrameLayout.LayoutParams(MATCH, dp(134), Gravity.TOP))
         root.addView(words, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(60), 0, dp(60), dp(30)) })
 
         soon = pill("") { sitting?.next?.let { n -> sitting?.go(n) } }.apply { visibility = View.GONE; isFocusable = false; icon(R.drawable.ic_next); setTextColor(NIGHT); background = rounded(CREAM, dp(19).toFloat()) }
@@ -304,7 +316,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         if (s.stage != Stage.ON) return
         val t = goal ?: s.time
         bar.length = s.length; bar.time = s.time; bar.ready = s.buffered; bar.goal = goal
-        val now = clock(t); if (now != painted) { painted = now; past.text = now; remains.text = if (s.length > 0) "-" + clock(s.length - t) else "" }
+        val now = clock(t); if (now != painted) { painted = now; past.text = now; remains.text = if (s.length > 0) clock(s.length - t) else "" }
         if (keys.visibility == View.VISIBLE) bar.invalidate()
         scene()
         // The next episode, offered while the names go by.
@@ -316,18 +328,27 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     }
 
     private val spot = IntArray(2)
+    private var slot = -1
     private fun scene() {
         val g = goal; val s = sitting
-        if (g == null || s == null || s.length <= 0 || keys.visibility != View.VISIBLE) {
-            if (scene.visibility == View.VISIBLE) { scene.visibility = View.GONE; sceneArt.setImageDrawable(null); listOf(heading, under, words).forEach { it.alpha = if (it === under) 0.8f else 1f } }
+        if (g == null || s == null || s.length <= 0 || keys.visibility != View.VISIBLE || !glimpse.open) {
+            if (scene.visibility == View.VISIBLE) {
+                scene.visibility = View.GONE; slot = -1; glimpse.rest(); cells.forEach { it.setImageDrawable(null) }; veil.animate().alpha(0f).setDuration(220).start()
+                listOf(heading, under, row, facts, words).forEach { it.alpha = if (it === under) 0.8f else if (it === facts) 0.75f else 1f }
+            }
             return
         }
-        bar.getLocationInWindow(spot)
-        val x = spot[0] + bar.width * (g / s.length).coerceIn(0.0, 1.0).toFloat() - dp(112)
-        scene.translationX = x.coerceIn(dp(20).toFloat(), (root.width - dp(244)).toFloat()); scene.translationY = (spot[1] - dp(156)).toFloat()
-        sceneTime.text = clock(g)
-        sceneArt.visibility = if (glimpse.open) View.VISIBLE else View.INVISIBLE
-        if (scene.visibility != View.VISIBLE) { scene.visibility = View.VISIBLE; listOf(heading, under, words).forEach { it.alpha = 0f } }
+        bar.getLocationInWindow(spot); scene.translationY = (spot[1] - dp(150)).toFloat()
+        val now = (g / 10).toInt()
+        if (now != slot) {
+            val by = now - slot; val first = slot < 0; slot = now; pictures()
+            strip.animate().cancel(); strip.translationX = if (first || kotlin.math.abs(by) > 3) 0f else by * dp(CELL + 6).toFloat(); strip.animate().translationX(0f).setDuration(170).start()
+        }
+        if (scene.visibility != View.VISIBLE) { scene.visibility = View.VISIBLE; veil.animate().alpha(1f).setDuration(200).start(); listOf(heading, under, row, facts, words).forEach { it.alpha = 0f } }
+    }
+    private fun pictures() {
+        val s = sitting ?: return
+        cells.forEachIndexed { n, v -> val at = slot + n - 2; v.visibility = if (at < 0 || at * 10.0 >= s.length) View.INVISIBLE else View.VISIBLE; val b = glimpse.picture(at); if (b == null) v.setImageDrawable(null) else v.setImageBitmap(b) }
     }
 
     override fun words(text: String) { words.text = text }
@@ -376,7 +397,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val s = sitting ?: return; if (s.stage != Stage.ON) return
         val step = Prefs.jump * when { held > 40 -> 12; held > 22 -> 6; held > 8 -> 3; else -> 1 }
         goal = ((goal ?: s.time) + sign * step).coerceIn(0.0, max(0.0, s.length - 1))
-        hands.removeCallbacks(settle); hands.removeCallbacks(arrive); hands.postDelayed(arrive, 380)
+        hands.removeCallbacks(settle); hands.removeCallbacks(arrive); hands.postDelayed(arrive, if (glimpse.open) 1000 else 420)
         if (keys.visibility != View.VISIBLE) showKeys(bar) else linger()
         glimpse.look(goal!!)
         paint()
@@ -425,7 +446,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         if (k == KeyEvent.KEYCODE_BACK) { if (!down) hideKeys(); return true }
         if (bar.isFocused) when {
             k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) jump(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, e.repeatCount); return true }
-            ok -> { if (down && e.repeatCount == 0) s.toggle(); return true }
+            ok -> { if (down && e.repeatCount == 0) { if (goal != null) { hands.removeCallbacks(arrive); arrive.run(); hideKeys() } else s.toggle() }; return true }
             k == KeyEvent.KEYCODE_DPAD_UP -> { if (down) hideKeys(); return true }
             k == KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) play.requestFocus(); return true }
         } else if (k == KeyEvent.KEYCODE_DPAD_UP) { if (down) bar.requestFocus(); return true }
@@ -492,7 +513,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         panel("כתוביות", true) {
             if (s.hasWords) entry("תזמון: ${if (s.delay > 0) "+" else ""}${"%.2f".format(java.util.Locale.US, s.delay)} שנ׳", if (s.synced) "סונכרן לבד. ימינה ושמאלה מזיזים" else "ימינה מאחר, שמאלה מקדים", turn = { s.shift(s.delay + it * 0.25) }) { s.shift(0.0); refill() }
             entry("גודל: ${Prefs.size}%", "ימינה מגדיל, שמאלה מקטין", turn = { Prefs.put("wordsSize", (Prefs.size + it * 10).coerceIn(60, 200)); size() }) {}
-            entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsFace", Prefs.nextFace); words.face(); refill() }
+            entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsLook", Prefs.nextFace); words.face(); refill() }
             entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
             if (s.showsSmart) smart(s)
             // Hebrew and English only; and one that doesn't say, since it may be Hebrew.

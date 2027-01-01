@@ -32,7 +32,7 @@ sealed interface Item {
     data class Poster(val title: Title, val ranked: Boolean = false, val seen: Boolean = title.kind.movies && Store.isSeen(title),
                       val label: String? = null, val named: Boolean = false) : Item { override val id get() = title.key }
     /** A tall picture that opens when it is reached. `line`: what is said of it first. */
-    data class Card(val title: Title, val place: Int? = null, val label: String? = null, val share: Float = 0f, val line: String? = null, val seen: Boolean = title.kind.movies && Store.isSeen(title)) : Item { override val id get() = title.key }
+    data class Card(val title: Title, val place: Int? = null, val label: String? = null, val share: Float = 0f, val line: String? = null, val seen: Boolean = title.kind.movies && Store.isSeen(title), val flat: Boolean = false) : Item { override val id get() = title.key }
     data class Tile(override val id: String, val name: String, val tint: Int, val logo: String?, val square: Boolean, val white: Boolean = false, val picture: String? = null) : Item
     data class Chip(override val id: String, val text: String, val on: Boolean = false, val icon: Int? = null) : Item
     /** A wide picture: `big` has the logo on it, the small one its name under it. */
@@ -67,6 +67,8 @@ private class Diff<T : Any>(val a: List<T>, val b: List<T>, val id: (T) -> Strin
 fun Context.eyeBadge() = ImageView(this).apply {
     setImageResource(R.drawable.ic_eye); background = rounded(0xCC000000.toInt(), dp(14).toFloat()); setPadding(dp(5), dp(5), dp(5), dp(5)); visibility = View.GONE
 }
+
+const val FLAT = 136
 
 interface Actions {
     fun click(item: Item)
@@ -198,11 +200,11 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
     fun submit(new: List<Item>) { val d = DiffUtil.calculateDiff(Diff(items, new) { it.id }, false); items = new; d.dispatchUpdatesTo(this) }
 
     override fun getItemCount() = items.size
-    override fun getItemViewType(p: Int) = when (val i = items[p]) { is Item.Poster -> if (i.ranked) 1 else if (i.named) 9 else 0; is Item.Tile -> if (i.square) 3 else 2; is Item.Chip -> 4; is Item.Part -> 5; is Item.Wide -> if (i.big) 7 else 6; is Item.Cover -> 8; is Item.Card -> 10 }
+    override fun getItemViewType(p: Int) = when (val i = items[p]) { is Item.Poster -> if (i.ranked) 1 else if (i.named) 9 else 0; is Item.Tile -> if (i.square) 3 else 2; is Item.Chip -> 4; is Item.Part -> 5; is Item.Wide -> if (i.big) 7 else 6; is Item.Cover -> 8; is Item.Card -> if (i.flat) 11 else 10 }
 
     override fun onCreateViewHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder {
         val c = parent.context
-        return when (type) { 0 -> PosterHolder(c, false); 1 -> PosterHolder(c, true); 9 -> PosterHolder(c, false, true); 2 -> TileHolder(c, false); 3 -> TileHolder(c, true); 4 -> ChipHolder(c); 6 -> WideHolder(c, false); 7 -> WideHolder(c, true); 8 -> CoverHolder(c); 10 -> CardHolder(c); else -> PartHolder(c) }
+        return when (type) { 0 -> PosterHolder(c, false); 1 -> PosterHolder(c, true); 9 -> PosterHolder(c, false, true); 2 -> TileHolder(c, false); 3 -> TileHolder(c, true); 4 -> ChipHolder(c); 6 -> WideHolder(c, false); 7 -> WideHolder(c, true); 8 -> CoverHolder(c); 10 -> CardHolder(c); 11 -> CardHolder(c, FLAT); else -> PartHolder(c) }
     }
 
     // The shelves share their cards, so a card may have been made by another shelf's adapter: it carries its own item.
@@ -227,14 +229,14 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
         card.setOnKeyListener { _, key, e -> if (key == KeyEvent.KEYCODE_MEDIA_PLAY || key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) { if (e.action == KeyEvent.ACTION_UP) item()?.let(actions::hold); true } else false }
     }
 
-    private inner class CardHolder(c: Context) : RecyclerView.ViewHolder(FrameLayout(c)) {
-        val card = StretchView(c)
+    private inner class CardHolder(c: Context, flat: Int = 0) : RecyclerView.ViewHolder(FrameLayout(c)) {
+        val card = StretchView(c, flat)
         private var finding: Job? = null
         private fun item() = itemView.getTag(R.id.item) as? Item.Card
         init {
             (itemView as FrameLayout).apply {
-                clipChildren = false; clipToPadding = false; layoutParams = ViewGroup.LayoutParams(dp(NARROW), dp(TALL)); isFocusable = true; isClickable = true; setTag(R.id.stretch, card)
-                addView(card, FrameLayout.LayoutParams(dp(BROAD), dp(TALL), Gravity.START))
+                clipChildren = false; clipToPadding = false; layoutParams = ViewGroup.LayoutParams(dp(if (flat > 0) flat else NARROW), dp(if (flat > 0) flat * 3 / 2 else TALL)); isFocusable = true; isClickable = true; if (flat == 0) setTag(R.id.stretch, card)
+                addView(card, FrameLayout.LayoutParams(dp(if (flat > 0) flat else BROAD), dp(if (flat > 0) flat * 3 / 2 else TALL), Gravity.START))
                 card.moved = { (parent as? View)?.invalidate() }
                 setOnFocusChangeListener { v, on ->
                     val i = item() ?: return@setOnFocusChangeListener
@@ -250,6 +252,8 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             val t = i.title; itemView.contentDescription = t.name; finding?.cancel()
             card.bind(t, i.label ?: if (i.place != null) Novelty.known(t)?.label?.ifEmpty { null } else null, i.place, i.share, i.seen)
             card.open(itemView.isFocused, true)
+            // What came from the phone may have no picture with it yet.
+            if (t.backdrop == null && t.poster == null) { finding = scope.launch { val d = withContext(Dispatchers.IO) { runCatching { Said.details(t) }.getOrNull() } ?: return@launch; val found = t.copy(backdrop = d.text("backdrop_path"), poster = d.text("poster_path")); if (item()?.id == i.id && (found.backdrop ?: found.poster) != null) bind(i.copy(title = found)) }; return }
             val path = t.backdrop ?: t.poster; val here = Scenes.ready(path); val logo = Scenes.logoReady(t)
             here?.let(card::set); logo?.let(card::name)
             if (here == null || logo == null) finding = scope.launch {
