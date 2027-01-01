@@ -52,12 +52,20 @@ class WordsView(c: Context) : TextView(c) {
         setTextColor(Color.WHITE); setLineSpacing(0f, 1.08f); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
     }
     /** The usual one has the shape and the widths of Arial, bold, as on the phone. */
-    fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); "system" -> android.graphics.Typeface.DEFAULT; "arial" -> ResourcesCompat.getFont(context, R.font.liberation_bold); else -> ResourcesCompat.getFont(context, R.font.words_clean) } }
+    fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); "system" -> android.graphics.Typeface.DEFAULT; "arial" -> ResourcesCompat.getFont(context, R.font.liberation_bold); "mine" -> mine(); else -> ResourcesCompat.getFont(context, R.font.words_clean) } }
+    /** What is missing in it, often digits and English, comes from ours, or from the system on an older one. */
+    private fun mine(): android.graphics.Typeface? = runCatching {
+        val f = Prefs.mine!!
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            fun family(x: android.graphics.fonts.Font) = android.graphics.fonts.FontFamily.Builder(x).build()
+            android.graphics.Typeface.CustomFallbackBuilder(family(android.graphics.fonts.Font.Builder(f).build())).addCustomFallback(family(android.graphics.fonts.Font.Builder(resources, R.font.words_clean).build())).setSystemFallback("sans-serif").build()
+        } else android.graphics.Typeface.createFromFile(f)
+    }.getOrNull() ?: ResourcesCompat.getFont(context, R.font.words_clean)
     private var drawing = false
     override fun invalidate() { if (!drawing) super.invalidate() }
     override fun onDraw(c: Canvas) {
         drawing = true
-        if (Prefs.face == "clean") {
+        if (Prefs.face == "clean" || Prefs.face == "mine") {
             // As on the streaming services: plain white letters with a hair of a dark edge, and no shade.
             paint.style = Paint.Style.STROKE; paint.strokeWidth = textSize * 0.07f; paint.strokeJoin = Paint.Join.ROUND
             setTextColor(0xF2000000.toInt()); super.onDraw(c); paint.style = Paint.Style.FILL; setTextColor(Color.WHITE); super.onDraw(c); drawing = false; return

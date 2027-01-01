@@ -160,11 +160,12 @@ object Link {
     private fun learn(q: JSONObject): Int {
         q.optJSONObject("prefs")?.let(Prefs::take)
         if (q.has("gemini")) Gemini.put(q.optString("gemini"))
+        if (q.has("font")) Prefs.font(q.optString("font"))
         return q.optJSONArray("addons")?.objects()?.let { runBlocking { Addons.take(it) } } ?: Addons.list.size
     }
 
     private fun answer(q: JSONObject): JSONObject = when (q.optString("op")) {
-        "addons" -> JSONObject().put("ok", true).put("addons", learn(q)).put("gemini", Gemini.on)
+        "addons" -> JSONObject().put("ok", true).put("addons", learn(q)).put("gemini", Gemini.on).put("font", true)
         "sync" -> {
             q.optJSONArray("spots")?.objects()?.let(Store::merge)
             // What is told is gathered first: what came just now isn't sent back.

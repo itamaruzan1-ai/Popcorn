@@ -123,7 +123,18 @@ data class Source(
 /** The owner's choices for the player. */
 object Prefs {
     private lateinit var d: SharedPreferences
-    fun init(c: Context) { d = c.getSharedPreferences("player", Context.MODE_PRIVATE) }
+    private lateinit var own: File
+    fun init(c: Context) { d = c.getSharedPreferences("player", Context.MODE_PRIVATE); own = File(c.noBackupFilesDir, "words-mine.font") }
+
+    /** A font the owner chose on the phone. It is his, and stays here. */
+    val mine: File? get() = own.takeIf { it.exists() }
+    fun font(b64: String) {
+        if (b64.isEmpty()) { own.delete(); if (text("wordsLook", "clean") == "mine") put("wordsLook", "clean"); return }
+        val b = runCatching { android.util.Base64.decode(b64, android.util.Base64.DEFAULT) }.getOrNull()?.takeIf { it.size in 1000..2_000_000 } ?: return
+        val t = File(own.path + ".new"); t.writeBytes(b)
+        if (runCatching { android.graphics.Typeface.Builder(t).build() }.getOrNull() == null) { t.delete(); return }
+        if (t.renameTo(own)) put("wordsLook", "mine")
+    }
     fun text(k: String, usual: String) = d.getString(k, usual) ?: usual
     fun flag(k: String, usual: Boolean) = d.getBoolean(k, usual)
     fun number(k: String, usual: Int) = d.getInt(k, usual)
@@ -141,8 +152,8 @@ object Prefs {
     val patience get() = number("smartWait", 8)
     val imax get() = flag("preferImax", true)
     val size get() = number("wordsSize", 100)
-    val face get() = text("wordsLook", "clean")
-    private val faces = listOf("clean" to "נקי, כמו בסטרימינג", "arial" to "Arial", "system" to "רגיל, כמו ב-Nuvio", "heebo" to "Heebo", "rubik" to "Rubik")
+    val face get() = text("wordsLook", "clean").let { if (it == "mine" && mine == null) "clean" else it }
+    private val faces get() = (if (mine != null) listOf("mine" to "שלי, מהאייפון") else emptyList()) + listOf("clean" to "נקי, כמו בסטרימינג", "arial" to "Arial", "system" to "רגיל, כמו ב-Nuvio", "heebo" to "Heebo", "rubik" to "Rubik")
     val faceName get() = faces.firstOrNull { it.first == face }?.second ?: faces[0].second
     val nextFace get() = faces[(faces.indexOfFirst { it.first == face } + 1) % faces.size].first
     val rate get() = flag("matchRate", false)
