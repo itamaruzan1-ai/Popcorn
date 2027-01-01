@@ -476,8 +476,20 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         if (e.errorCode in 2000..2999) doubt(dead = true) else fail()
     }
 
+    /** The source whose words are translated, or were. Whoever translates has no better one to go to, so from then on nothing but the owner's own hand changes it. */
+    private var rooted: String? = null
+    private val stays get() = rooted != null && rooted == source?.id
+    private var returns = 0
+    /** The translated one doesn't answer: the same one again from the same place, each time a little later, and never another. */
+    private fun again(s: Source, at: Double) {
+        if (at - begunAt > 30) returns = 0
+        if (++returns > 6) { returns = 0; player.stop(); return stop("המקור שתרגמת לא עונה כרגע. לא החלפתי אותו, והתרגום שמור. אפשר לנסות שוב בעוד כמה דקות, או לבחור אחר מהרשימה.") }
+        ui.say("המקור נתקע. מחבר אותו מחדש, בלי להחליף"); doubting?.cancel()
+        doubting = scope.launch { delay(min(8, returns * 2 - 1) * 1000L); if (source == s) { doubting = null; play(s, at, ownChoice) } }
+    }
     private fun fail() {
         val s = source ?: return; val at = time
+        if (stays) return again(s, at)
         // It already played well, so this is only a hiccup: the same source once more, from the same place.
         if (at - begunAt > 30 && length > 0 && now - (second[s.id] ?: -200_000L) > 180_000) { second[s.id] = now; return play(s, at, ownChoice) }
         leave(s, at, "המקור לא מגיב, עובר לבא")
@@ -537,6 +549,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun mega(v: Double) = max(1, Math.round(v * 8 / 1_000_000).toInt())
     private fun thin(s: Source, v: Double, dead: Boolean, at: Double) {
         net = Line.WEAK; ui.changed()
+        if (stays) { if (dead) again(s, at) else { patient.seconds = 30; watchOver(120) }; return }
         if (now > calm) {
             calm = now + 900_000
             lighter(s, v * 0.75)?.let {
@@ -559,6 +572,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     }
     /** The network is fine, and still this source stops: its own server is slow. */
     private fun slowSource(s: Source) {
+        if (stays) { patient.seconds = 30; return ui.say("המקור איטי. אוסף קדימה, ונשאר איתו בגלל התרגום") }
         if (now < calm) { patient.seconds = 20; return }
         calm = now + 600_000
         val r = rate(s) ?: run { patient.seconds = 20; return }
@@ -828,7 +842,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     fun translate() {
         if (translating != null) return
         if (!Gemini.on) return ui.say("מוסיפים מפתח של Gemini בפופקורן באייפון: הגדרות ← תרגום כתוביות")
-        weighing?.cancel(); ui.suggest(null); translating = 0.0; untranslated = null; wants = true; ui.say("מכין את התרגום, עוד רגע יש עברית"); ui.changed()
+        weighing?.cancel(); ui.suggest(null); translating = 0.0; untranslated = null; wants = true; rooted = source?.id; ui.say("מכין את התרגום, עוד רגע יש עברית"); ui.changed()
         translator?.cancel()
         translator = scope.launch {
             // The one that is on the screen, or the one that fits this file best; and of the good ones the one that was made for this very version of the film.
