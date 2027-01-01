@@ -487,17 +487,26 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             if (s.hasWords) entry("תזמון: ${if (s.delay > 0) "+" else ""}${"%.2f".format(java.util.Locale.US, s.delay)} שנ׳", if (s.synced) "סונכרן לבד. ימינה ושמאלה מזיזים" else "ימינה מאחר, שמאלה מקדים", turn = { s.shift(s.delay + it * 0.25) }) { s.shift(0.0); refill() }
             entry("גודל: ${Prefs.size}%", "ימינה מגדיל, שמאלה מקטין", turn = { Prefs.put("wordsSize", (Prefs.size + it * 10).coerceIn(60, 200)); size() }) {}
             entry("גופן: ${Prefs.faceName}", "לחיצה מחליפה") { Prefs.put("wordsFace", Prefs.nextFace); words.face(); refill() }
-            val t = s.translating
-            val translate = { entry(if (s.poor != null) "★  תרגום אוטומטי" else "תרגום אוטומטי", if (t != null) "מתרגם… ${(t * 100).toInt()}%" else s.poor ?: if (Gemini.on) "עם Gemini, מתוך האנגלית" else "צריך מפתח של Gemini, מוסיפים אותו בפופקורן באייפון") { if (t == null) { closeQuietly(); s.translate() } } }
-            if (s.mayTranslate && s.poor != null) translate()
             entry("ללא כתוביות", on = s.picked == null && s.inner == null) { s.pick(null as OuterWords?) }
+            if (s.showsSmart) smart(s)
             // Hebrew and English only; and one that doesn't say, since it may be Hebrew.
             val inside = s.inners.filter { known(it.language) || it.id == s.inner }
             if (inside.isNotEmpty()) part("בתוך הסרט")
-            if (inside.isEmpty() && s.mayTranslate && s.poor == null) translate()
             inside.sortedBy { rank(it.language) }.forEachIndexed { i, t -> entry(called(t.language, i), t.name, t.id == s.inner) { s.pick(t, false) } }
-            s.outer.filter { known(it.language) || it == s.picked }.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(if (w.made) "תרגום אוטומטי" + (t?.let { " · ${(it * 100).toInt()}%" } ?: "") else called(code, i), listOfNotNull(w.addon, w.name?.takeIf { !w.made }).joinToString(" · "), w == s.picked) { s.pick(w) } } }
+            s.outer.filter { !it.made && (known(it.language) || it == s.picked) }.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(called(code, i), listOfNotNull(w.addon, w.name).joinToString(" · "), w == s.picked) { s.pick(w) } } }
         }
+    }
+    /** The smart translation has a look of its own: color only in the frame and in the logo. The check is there only when the words are ready and on the screen. */
+    private fun smart(s: Sitting) {
+        val made = s.smart; val p = s.translating; val on = made != null && p == null && s.picked == made; val trouble = s.untranslated
+        val line = when { p != null && p <= 0.0 -> "מכין את התרגום…"; p != null -> "מתרגם לעברית… ${(p * 100).toInt()}%"; trouble != null -> "התרגום נכשל · לחיצה מנסה שוב"; on -> "באמצעות Gemini"; made != null -> "התרגום מוכן"
+            !Gemini.on -> "צריך מפתח של Gemini, מוסיפים אותו בפופקורן באייפון"; else -> s.poor ?: "באמצעות Gemini" }
+        entry((if (on) "✓  " else "") + "תרגום חכם לעברית  AI", line) { if (made != null && p == null && trouble == null || made != null && p != null) { if (s.picked != made) s.pick(made); closeQuietly() } else if (p == null) { closeQuietly(); s.translate() } }
+        val v = panelList.getChildAt(panelList.childCount - 1) as LinearLayout
+        val r = dp(14).toFloat(); val colors = intArrayOf(0xFF4285F4.toInt(), 0xFF9B72CB.toInt(), 0xFFD96570.toInt(), 0xFF5BC8F5.toInt())
+        fun framed(inside: Int) = android.graphics.drawable.LayerDrawable(arrayOf(GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply { cornerRadius = r; alpha = if (on || p != null) 255 else 170 }, rounded(inside, r - dp(2)))).apply { setLayerInset(1, dp(2), dp(2), dp(2), dp(2)) }
+        v.background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), framed(CREAM)); addState(intArrayOf(), framed(0xFF1B1228.toInt())) }
+        (v.getChildAt(0) as TextView).let { x -> x.setCompoundDrawablesRelative(getDrawable(R.drawable.gemini)?.apply { setBounds(0, 0, dp(22), dp(22)) }, null, null, null); x.compoundDrawablePadding = dp(9) }
     }
     /** The language is said only where it isn't the usual one; otherwise one thinks of the sound. */
     private fun called(l: String, i: Int) = if (l == Prefs.language) "כתוביות ${i + 1}" else if (l.isEmpty() || l == "und") "כתוביות, שפה לא ידועה" else "כתוביות ב${Tongue.name(l)}"
