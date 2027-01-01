@@ -173,6 +173,8 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
     var open = 0f; private set
     /** How much of the picture is left over the film that plays under it. */
     private var still = 1f
+    /** While the film runs: the sticker is only its icon, and the name is small, so there is a film to see. */
+    private var tuck = 0f; private var tucking: ValueAnimator? = null
     private var opening: ValueAnimator? = null; private var fading: ValueAnimator? = null
     var moved: (() -> Unit)? = null
 
@@ -182,7 +184,7 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
         name = sided(t.name); this.label = label; this.place = place; this.share = share; this.seen = seen; wide = t.backdrop != null
         sticker = Stickers.of(t, share > 0).firstOrNull()
         shutName = lay(name, shut * 0.84f).setAlignment(Layout.Alignment.ALIGN_CENTER).build(); openName = lay(name, full * 0.5f).setTextDirection(android.text.TextDirectionHeuristics.RTL).build()
-        set(null); logo = null; still = 1f; fading?.cancel(); invalidate()
+        set(null); logo = null; still = 1f; fading?.cancel(); tuck = 0f; tucking?.cancel(); invalidate()
     }
     fun retell(t: Title) { sticker = Stickers.of(t, share > 0).firstOrNull(); invalidate() }
     fun set(s: Scene?) { scene = s; shader = s?.let { BitmapShader(it.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }; ink.shader = shader; invalidate() }
@@ -195,6 +197,9 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
     }
     /** The picture clears away from over the film, or comes back. */
     fun film(on: Boolean) {
+        tucking?.cancel(); val small = if (on) 1f else 0f
+        // The name is read first, and a moment later it steps aside.
+        if (tuck != small) tucking = ValueAnimator.ofFloat(tuck, small).apply { duration = if (on) 550 else 260; startDelay = if (on) 1300 else 0; interpolator = DecelerateInterpolator(1.6f); addUpdateListener { tuck = it.animatedValue as Float; invalidate() }; start() }
         val to = if (on) 0f else 1f; fading?.cancel(); if (still == to) return
         fading = ValueAnimator.ofFloat(still, to).apply { duration = if (on) 500 else 260; addUpdateListener { still = it.animatedValue as Float; invalidate() }; start() }
     }
@@ -213,7 +218,7 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
             shader?.setLocalMatrix(m); ink.shader = shader; ink.alpha = (255 * still).toInt()
             k.drawRoundRect(r, round, round, ink)
         }
-        shade.alpha = (255 * (0.55f + 0.45f * still)).toInt(); k.drawRoundRect(r, round, round, shade)
+        shade.alpha = (255 * (0.55f + 0.45f * still) * (1 - 0.6f * tuck)).toInt(); k.drawRoundRect(r, round, round, shade)
         val foot = h - dp(14) - (if (share > 0) dp(8) else 0); val mark = label != null
         title(k, x, w, foot - (if (mark) dp(18) * (if (flat > 0) 1f else 1 - open) else 0f))
         if (place != null && open < 1) number(k, x, w)
@@ -230,13 +235,13 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
         if (b != null) {
             val rate = b.width.toFloat() / b.height
             fun fit(mw: Float, mh: Float) = if (mw / mh > rate) mh * rate else mw
-            val lw = mix(fit(shut * 0.84f, dp(64).toFloat()), fit(full * 0.4f, dp(72).toFloat())); val lh = lw / rate
+            val lw = mix(fit(shut * 0.84f, dp(64).toFloat()), fit(full * 0.4f, dp(72).toFloat()) * (1 - 0.5f * tuck)); val lh = lw / rate
             val cx = mix(x + w / 2, full - dp(16) - lw / 2)
             plain.color = Color.BLACK; plain.alpha = 255; r2.set(cx - lw / 2, foot - lh, cx + lw / 2, foot); k.drawBitmap(b, null, r2, plain)
         } else {
             val a = shutName; val o = openName
             if (a != null && (open < 0.5f || flat > 0)) { big.alpha = if (flat > 0) 255 else (255 * (1 - open * 2)).toInt(); k.save(); k.translate(x + (w - a.width) / 2, foot - a.height); a.draw(k); k.restore() }
-            if (o != null && open >= 0.5f && flat == 0) { big.alpha = (255 * (open * 2 - 1)).toInt(); k.save(); k.translate(full - dp(16) - o.width, foot - o.height); o.draw(k); k.restore() }
+            if (o != null && open >= 0.5f && flat == 0) { big.alpha = (255 * (open * 2 - 1)).toInt(); k.save(); k.scale(1 - 0.45f * tuck, 1 - 0.45f * tuck, full - dp(16), foot); k.translate(full - dp(16) - o.width, foot - o.height); o.draw(k); k.restore() }
             big.alpha = 255
         }
     }
@@ -255,9 +260,11 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
     }
     private fun sticker(k: Canvas, s: Sticker, x: Float, foot: Float, a: Int) {
         val side = dp(18); val most = full * 0.48f; val said = TextUtils.ellipsize(s.text, mid, most, TextUtils.TruncateAt.END).toString(); val tw = mid.measureText(said); val high = dp(29).toFloat()
-        plain.color = Color.BLACK; plain.alpha = a * 200 / 255; k.drawRoundRect(x, foot - high, x + tw + side + dp(26), foot, dp(6).toFloat(), dp(6).toFloat(), plain)
-        mid.alpha = a; k.drawText(said, x + dp(10), foot - high / 2 - (mid.descent() + mid.ascent()) / 2, mid)
-        plain.alpha = a; k.drawBitmap(Stickers.picture(context, s, side), x + tw + dp(17), foot - high / 2 - side / 2, plain)
+        // Folded, the plate closes around the icon.
+        val wide = (tw + side + dp(26)) + (high - (tw + side + dp(26))) * tuck
+        plain.color = Color.BLACK; plain.alpha = a * 200 / 255; k.drawRoundRect(x, foot - high, x + wide, foot, dp(6).toFloat(), dp(6).toFloat(), plain)
+        if (tuck < 1) { k.save(); k.clipRect(x, foot - high, x + max(0f, wide - side - dp(10)), foot); mid.alpha = (a * max(0f, 1 - tuck * 1.6f)).toInt(); k.drawText(said, x + dp(10), foot - high / 2 - (mid.descent() + mid.ascent()) / 2, mid); k.restore() }
+        plain.alpha = a; k.drawBitmap(Stickers.picture(context, s, side), x + wide - side - dp(9) + (dp(9) - (high - side) / 2) * tuck, foot - high / 2 - side / 2, plain)
     }
 }
 
@@ -368,12 +375,25 @@ class Billboard(private val a: MainActivity, private val scope: CoroutineScope, 
         addView(marks, LayoutParams(WRAP, WRAP, Gravity.END or Gravity.TOP).apply { marginEnd = dp(66); topMargin = dp(HIGH - 48) })
     }
     private var clears = 1f
-    fun film(on: Boolean) { picture.animate().alpha(if (on) 0f else 1f).setDuration(if (on) 500 else 260).start(); story.animate().alpha(if (on) 0f else 1f).setDuration(400).start() }
+    private val aside = Runnable { tuck(true) }
+    fun film(on: Boolean) {
+        picture.animate().alpha(if (on) 0f else 1f).setDuration(if (on) 500 else 260).start(); removeCallbacks(aside)
+        if (on) postDelayed(aside, 1300) else tuck(false)
+    }
+    /** What is written steps aside for the film: a small name right over the keys, and stickers that are only their icons. */
+    private fun tuck(on: Boolean) {
+        val down = if (on) (meta.height + story.height + dp(18)).toFloat() else 0f; val k = if (on) 0.6f else 1f; val long = if (on) 550L else 260L
+        listOf(logo, name).forEach { v -> v.pivotX = v.width.toFloat(); v.pivotY = v.height.toFloat(); v.animate().scaleX(k).scaleY(k).translationY(down).setDuration(long).start() }
+        listOf(meta, story).forEach { it.animate().alpha(if (on) 0f else 1f).setDuration(long * 2 / 3).start() }
+        small = on; if (marks.childCount > 0) { android.transition.TransitionManager.beginDelayedTransition(marks, android.transition.ChangeBounds().setDuration(long)); fold() }
+    }
+    private var small = false
+    private fun fold() { for (i in 0 until marks.childCount) (marks.getChildAt(i) as? TextView)?.let { v -> v.text = if (small) "" else v.tag as? String ?: v.text; v.compoundDrawablePadding = if (small) 0 else dp(7); v.setPadding(dp(if (small) 6 else 9), dp(6), dp(if (small) 6 else 11), dp(6)) } }
     fun place(over: View): RectF? { if (!box.isAttachedToWindow || box.width == 0) return null; val p = IntArray(2); box.getLocationInWindow(p); val q = IntArray(2); over.getLocationInWindow(q); return RectF(0f, 0f, box.width.toFloat(), box.height.toFloat()).apply { offset((p[0] - q[0]).toFloat(), (p[1] - q[1]).toFloat()) } }
 
     fun show(t: Title) {
         if (t.key == title?.key) return
-        title = t; name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; meta.text = Said.line(t, null); story.text = t.overview; picture.alpha = 1f; story.alpha = 1f
+        title = t; name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; meta.text = Said.line(t, null); story.text = t.overview; picture.alpha = 1f; removeCallbacks(aside); small = false; listOf(meta, story).forEach { it.animate().cancel(); it.alpha = 1f }; listOf(logo, name).forEach { it.animate().cancel(); it.scaleX = 1f; it.scaleY = 1f; it.translationY = 0f }
         picture.show(Tmdb.image(t.backdrop, "w1280")); stick(t); play.contentDescription = "הפעל, ${t.name}"
         Novelty.look(t) { if (title === t) stick(t) }
         scope.launch {
@@ -383,7 +403,7 @@ class Billboard(private val a: MainActivity, private val scope: CoroutineScope, 
             if (title === t) logo.logo(listOf(path)) { if (it && title === t) { logo.visibility = View.VISIBLE; name.visibility = View.GONE } }
         }
     }
-    private fun stick(t: Title) { marks.removeAllViews(); Stickers.of(t).forEach { marks.addView(a.stickerView(it), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) }) } }
+    private fun stick(t: Title) { marks.removeAllViews(); Stickers.of(t).forEach { marks.addView(a.stickerView(it).apply { tag = text.toString() }, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) }) }; if (small) fold() }
     fun take() = play.requestFocus()
     companion object { const val HIGH = 356 }
 }
