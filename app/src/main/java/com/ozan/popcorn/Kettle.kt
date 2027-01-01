@@ -188,10 +188,13 @@ class Corns {
  * floor flies up and the rest pops after it. With a film, its poster stands beside the kettle, and at the end it grows toward you and the film opens from it.
  */
 class KettleView(c: Context, private val film: Boolean = false) : View(c) {
-    private val back: Bitmap = BitmapFactory.decodeResource(resources, R.drawable.pot); private val front: Bitmap = BitmapFactory.decodeResource(resources, R.drawable.pot_front)
-    private val grains = listOf(R.drawable.corn1, R.drawable.corn2, R.drawable.corn3, R.drawable.corn4).map { BitmapFactory.decodeResource(resources, it) }
-    private val near = listOf(R.drawable.kernel1, R.drawable.kernel2, R.drawable.kernel3, R.drawable.kernel4).map { BitmapFactory.decodeResource(resources, it) }
-    private val small = near.map { Bitmap.createScaledBitmap(it, dp(46), dp(46), true) }
+    private val back: Bitmap by lazy { BitmapFactory.decodeResource(resources, R.drawable.pot) }; private val front: Bitmap by lazy { BitmapFactory.decodeResource(resources, R.drawable.pot_front) }
+    private val grains by lazy { listOf(R.drawable.corn1, R.drawable.corn2, R.drawable.corn3, R.drawable.corn4).map { BitmapFactory.decodeResource(resources, it) } }
+    private val near by lazy { listOf(R.drawable.kernel1, R.drawable.kernel2, R.drawable.kernel3, R.drawable.kernel4).map { BitmapFactory.decodeResource(resources, it) } }
+    private val small by lazy { near.map { Bitmap.createScaledBitmap(it, dp(46), dp(46), true) } }
+    /** The other look of the same wait, when it was chosen in the settings. */
+    private var bag: Bag? = null
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); bag?.close(); bag = null }
     private val world = Corns()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG); private val at = Matrix(); private val box = RectF(); private val pot = RectF(); private val card = RectF()
     private val warm = Paint(Paint.DITHER_FLAG).apply { shader = RadialGradient(0f, 0f, 1f, intArrayOf(0xCCFF731A.toInt(), 0x33FF520D, 0x00FF520D), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP) }
@@ -215,18 +218,18 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
             if (artUrl == url) (d as? BitmapDrawable)?.bitmap?.let { art = it; artAt = SystemClock.uptimeMillis(); picture.shader = BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP); invalidate() }
         }.build())
     }
-    fun again() { world.reset(); world.simmering = true; hot = false; begun = 0; finale = 0; cold = false; luck = Random.nextInt(5000); invalidate() }
+    fun again() { bag?.close(); bag = if (Bag.chosen) Bag(context, film) else null; world.reset(); world.simmering = true; hot = false; begun = 0; finale = 0; cold = false; luck = Random.nextInt(5000); invalidate() }
     /** The poster grows once. How long it takes. */
-    fun open(): Long { if (finale == 0L) { finale = SystemClock.uptimeMillis(); world.popping = false }; invalidate(); return 720 }
+    fun open(): Long { if (finale == 0L) { finale = SystemClock.uptimeMillis(); world.popping = false }; invalidate(); return if (bag == null) 720 else 1060 }
 
     private fun chance(i: Int, salt: Double): Float { val v = sin(i * 12.9898 + salt * 78.233) * 43758.5453; return (v - floor(v)).toFloat() }
     private fun clamp(x: Float) = min(1f, max(0f, x))
 
     private fun place(w: Float, h: Float) {
-        val pw = h * (if (film) 0.57f else 0.62f); val ph = pw * 443 / 1100
+        val pw = h * (if (film) 0.57f else 0.62f) * (if (bag == null) 1f else 1.14f); val ph = pw * (if (bag == null) 443f / 1100 else 0.522f)
         if (film) {
             val high = h * 0.7f; val wide = high / 1.5f; val top = h * 0.035f
-            card.set(w / 2 - wide - 26, top, w / 2 - 26, top + high); pot.set(w / 2 + 26, card.bottom - ph, w / 2 + 26 + pw, card.bottom)
+            card.set(w / 2 - wide - 26, top, w / 2 - 26, top + high); val gap = if (bag == null) 26 else 40; pot.set(w / 2 + gap, card.bottom - ph, w / 2 + gap + pw, card.bottom)
         } else { val b = h * 0.6f; pot.set((w - pw) / 2 + pw * 0.06f, b - ph, (w + pw) / 2 + pw * 0.06f, b) }
     }
     private fun stamp(c: Canvas, b: Bitmap, x: Float, y: Float, turn: Float, size: Float, alpha: Float = 1f) {
@@ -245,7 +248,12 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
         val d = resources.displayMetrics.density; val w = width / d; val h = height / d
         c.save(); c.scale(d, d); place(w, h)
         val t = (now - begun) / 1000f; val since = if (hot) (now - start) / 1000f else 0f; val e = if (finale > 0) (now - finale) / 1000f else -1f; val stay = 1 - clamp(e / 0.3f)
-        if (!cold) {
+        val sack = bag
+        if (!cold && sack != null) {
+            sack.advance(now, hot, e); val p = 0.5f + 0.5f * sin(t * (if (hot) 5f else 2.1f)); val left = 1 - clamp((e - Bag.LATE) / 0.3f)
+            c.save(); c.translate(pot.centerX(), pot.bottom - pot.height() * 0.15f); c.scale(pot.width() * 0.8f, pot.height() * 0.6f); warm.alpha = (255 * clamp((0.5f + 0.25f * p) * left)).toInt(); c.drawRect(-1f, -1f, 1f, 1f, warm); c.restore()
+            sack.draw(c, pot, now, e); sack.corn(c, pot, h, e, false)
+        } else if (!cold) {
             world.advance(now, w, h, pot)
             // The heat under it, breathing; a flash when it boils over.
             val flash = if (hot) 1.4f * exp(-since * 3.2f) else 0f; val p = 0.5f + 0.5f * sin(t * (if (hot) 5f else 2.1f)) + flash
@@ -257,7 +265,8 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
             kettle(c, front, t, since, stay)
             if (hot) atGlass(c, w, h, since, go)
         }
-        if (film) poster(c, w, h, now, e)
+        if (film) poster(c, w, h, now, if (sack == null) e else e - Bag.LATE)
+        if (!cold) sack?.corn(c, pot, h, e, true)
         c.restore()
         if (isShown && !(cold && art == null)) postInvalidateOnAnimation()
     }

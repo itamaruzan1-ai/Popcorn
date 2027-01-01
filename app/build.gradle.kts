@@ -40,7 +40,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    androidResources { noCompress += "mp4" }
+    androidResources { noCompress += listOf("mp4", "wav", "webp") }
     lint { checkReleaseBuilds = false }
 }
 
