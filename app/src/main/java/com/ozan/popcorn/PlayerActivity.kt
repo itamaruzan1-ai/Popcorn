@@ -496,17 +496,17 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             s.outer.filter { !it.made && (known(it.language) || it == s.picked) }.groupBy { it.language }.entries.sortedBy { rank(it.key) }.forEach { (code, l) -> part(if (code == Prefs.language) "מהתוספים" else called(code, 0)); l.take(if (code == Prefs.language) 40 else 8).forEachIndexed { i, w -> entry(called(code, i), listOfNotNull(w.addon, w.name).joinToString(" · "), w == s.picked) { s.pick(w) } } }
         }
     }
-    /** The smart translation has a look of its own: color only in the frame and in the logo. The check is there only when the words are ready and on the screen. */
+    /** The smart translation has a look of its own: white until it is turned on, and then the frame and the logo are in color. The check is there only when the words are ready and on the screen. */
     private fun smart(s: Sitting) {
-        val made = s.smart; val p = s.translating; val on = made != null && p == null && s.picked == made; val trouble = s.untranslated
+        val made = s.smart; val p = s.translating; val on = made != null && p == null && s.picked == made; val trouble = s.untranslated; val lit = p != null || made != null && s.picked == made
         val line = when { p != null && p <= 0.0 -> "מכין את התרגום…"; p != null -> "מתרגם לעברית… ${(p * 100).toInt()}%"; trouble != null -> "התרגום נכשל · לחיצה מנסה שוב"; on -> "באמצעות Gemini"; made != null -> "התרגום מוכן"
             !Gemini.on -> "צריך מפתח של Gemini, מוסיפים אותו בפופקורן באייפון"; else -> s.poor ?: "באמצעות Gemini" }
         entry((if (on) "✓  " else "") + "תרגום חכם לעברית  AI", line) { if (made != null && p == null && trouble == null || made != null && p != null) { if (s.picked != made) s.pick(made); closeQuietly() } else if (p == null) { closeQuietly(); s.translate() } }
         val v = panelList.getChildAt(panelList.childCount - 1) as LinearLayout
         val r = dp(14).toFloat(); val colors = intArrayOf(0xFF4285F4.toInt(), 0xFF9B72CB.toInt(), 0xFFD96570.toInt(), 0xFF5BC8F5.toInt())
-        fun framed(inside: Int) = android.graphics.drawable.LayerDrawable(arrayOf(GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply { cornerRadius = r; alpha = if (on || p != null) 255 else 170 }, rounded(inside, r - dp(2)))).apply { setLayerInset(1, dp(2), dp(2), dp(2), dp(2)) }
-        v.background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), framed(CREAM)); addState(intArrayOf(), framed(0xFF1B1228.toInt())) }
-        (v.getChildAt(0) as TextView).let { x -> x.setCompoundDrawablesRelative(getDrawable(R.drawable.gemini)?.apply { setBounds(0, 0, dp(22), dp(22)) }, null, null, null); x.compoundDrawablePadding = dp(9) }
+        fun framed(inside: Int) = android.graphics.drawable.LayerDrawable(arrayOf(GradientDrawable(GradientDrawable.Orientation.TL_BR, if (lit) colors else intArrayOf(0x59FFFFFF, 0x59FFFFFF)).apply { cornerRadius = r }, rounded(inside, r - dp(2)))).apply { setLayerInset(1, dp(2), dp(2), dp(2), dp(2)) }
+        v.background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), framed(CREAM)); addState(intArrayOf(), framed(if (lit) 0xFF1B1228.toInt() else 0xFF17141C.toInt())) }
+        (v.getChildAt(0) as TextView).let { x -> x.isDuplicateParentStateEnabled = true; x.setCompoundDrawablesRelative(getDrawable(if (lit) R.drawable.gemini else R.drawable.gemini_white)?.mutate()?.apply { if (!lit) setTintList(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, CREAM))); setBounds(0, 0, dp(22), dp(22)) }, null, null, null); x.compoundDrawablePadding = dp(9) }
     }
     /** The language is said only where it isn't the usual one; otherwise one thinks of the sound. */
     private fun called(l: String, i: Int) = if (l == Prefs.language) "כתוביות ${i + 1}" else if (l.isEmpty() || l == "und") "כתוביות, שפה לא ידועה" else "כתוביות ב${Tongue.name(l)}"
