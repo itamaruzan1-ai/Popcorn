@@ -32,7 +32,7 @@ sealed interface Item {
     data class Poster(val title: Title, val ranked: Boolean = false, val seen: Boolean = title.kind.movies && Store.isSeen(title),
                       val label: String? = null, val named: Boolean = false) : Item { override val id get() = title.key }
     /** A tall picture that opens when it is reached. `line`: what is said of it first. */
-    data class Card(val title: Title, val place: Int? = null, val label: String? = null, val share: Float = 0f, val line: String? = null, val seen: Boolean = title.kind.movies && Store.isSeen(title), val flat: Boolean = false) : Item { override val id get() = title.key }
+    data class Card(val title: Title, val place: Int? = null, val label: String? = null, val share: Float = 0f, val line: String? = null, val seen: Boolean = title.kind.movies && Store.isSeen(title), val flat: Boolean = false, val ask: Boolean = true) : Item { override val id get() = title.key }
     data class Tile(override val id: String, val name: String, val tint: Int, val logo: String?, val square: Boolean, val white: Boolean = false, val picture: String? = null) : Item
     data class Chip(override val id: String, val text: String, val on: Boolean = false, val icon: Int? = null) : Item
     /** A wide picture: `big` has the logo on it, the small one its name under it. */
@@ -253,10 +253,12 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             card.bind(t, i.label ?: if (i.place != null) Novelty.known(t)?.label?.ifEmpty { null } else null, i.place, i.share, i.seen)
             card.open(itemView.isFocused, true)
             // What came from the phone may have no picture with it yet.
-            if (t.backdrop == null && t.poster == null) { finding = scope.launch { val d = withContext(Dispatchers.IO) { runCatching { Said.details(t) }.getOrNull() } ?: return@launch; val found = t.copy(backdrop = d.text("backdrop_path"), poster = d.text("poster_path")); if (item()?.id == i.id && (found.backdrop ?: found.poster) != null) bind(i.copy(title = found)) }; return }
+            if (t.backdrop == null && i.ask) { finding = scope.launch { val d = withContext(Dispatchers.IO) { runCatching { Said.details(t) }.getOrNull() } ?: return@launch; val found = t.copy(backdrop = d.text("backdrop_path"), poster = d.text("poster_path")); if (item()?.id == i.id) bind(i.copy(title = found.copy(poster = found.poster ?: t.poster), ask = false)) }; if (t.poster == null) return }
             val path = t.backdrop ?: t.poster; val here = Scenes.ready(path); val logo = Scenes.logoReady(t)
             here?.let(card::set); logo?.let(card::name)
+            val asked = finding?.takeIf { it.isActive }
             if (here == null || logo == null) finding = scope.launch {
+                asked?.join()
                 if (here == null && path != null) launch { Scenes.of(itemView.context, path, t.backdrop != null)?.let(card::set) }
                 // A quick walk along the shelves asks about nothing on the way.
                 if (logo == null) { delay(120); Scenes.logo(itemView.context, t)?.let(card::name) }
