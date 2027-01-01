@@ -220,6 +220,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         listOf(work, patience, guardian, finding, doubting).forEach { it?.cancel() }
         stage = Stage.LOOKING; answers.clear(); unanswered.clear(); checked.clear(); failed.clear(); second.clear(); slowOnes.clear(); proven = null; late = false; held = at; warmed = false; sources = emptyList()
         translator?.cancel(); translating = null; halfway = null; weighing?.cancel(); poor = null; asksDone = false; ui.suggest(null)
+        if (hand == null && Prefs.rule(title) == SourceRule.auto) Liked.mark(title)?.let { m -> Addons.usable.firstOrNull { it.name == m.addon }?.let { hand = it.address to m.dub } }
         tried = 0; notices = 0; foreign = null; outer = emptyList(); own(null, false); next = null; chosenWords = false; broken.clear(); files.clear(); searching?.cancel(); compared = 0; lines.clear(); byHand = false; delay = 0.0; synced = false; asked = false; length = 0.0
         ui.changed()
         // From the phone: it plays there already, so it can start here at once. The rest is looked for meanwhile.
@@ -328,12 +329,18 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         val all = sources.filter { s -> s.from in step.from && s.from !in without && s.id !in failed && !s.facts.fake && s.verdict != Naming.Verdict.WRONG && (!step.dub || s.facts.dub) && (dubs || !s.facts.dub) &&
             (!sure || s.verdict == Naming.Verdict.RIGHT) && (last || (!s.facts.slow && Able.knows(s.facts) && (step.dub || !otherSound(s)))) }
         val most = min(Prefs.most, Able.sharpest); val list = all.filter { it.facts.lines <= most }.ifEmpty { all }; val light = list.filter(::fits)
+        // The very one that was chosen for this title before, and watched; in a series the same release.
+        Liked.mark(title)?.takeIf { it.dub || !step.dub }?.let { m ->
+            val mine = light.filter { it.addon == m.addon && it.facts.dub == m.dub }
+            (mine.firstOrNull { it.file == m.file } ?: mine.firstOrNull { it.group != null && it.group == m.group && it.facts.lines == m.lines })?.let { return it }
+        }
         if (light.isEmpty()) return list.minByOrNull { rate(it) ?: Double.MAX_VALUE }
         // A lighter file of the same sharpness comes before a less sharp one.
         val first = light.firstOrNull { it.facts.lines == list[0].facts.lines && it.verdict == list[0].verdict } ?: light[0]
         group?.let { g -> light.firstOrNull { it.group == g && it.verdict == first.verdict }?.let { return it } }
         if (Prefs.imax && !first.facts.imax) light.firstOrNull { it.facts.imax && it.facts.lines == first.facts.lines && it.verdict == first.verdict }?.let { return it }
-        return first
+        // Of the same picture, what is like those that were chosen by hand more than once.
+        return light.filter { it.facts.lines == first.facts.lines && it.verdict == first.verdict && it.facts.imax == first.facts.imax && it.facts.dub == first.facts.dub }.maxByOrNull(Liked::bonus)?.takeIf { Liked.bonus(it) >= Liked.bonus(first) + 3 } ?: first
     }
 
     private fun rate(s: Source): Double? { val sec = if (length > 0 && s == source) length else (minutes ?: if (series) 45 else 110) * 60.0; return s.bytes?.let { it / sec } }
@@ -357,6 +364,13 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     // MARK: playing
 
     /** By hand. The same add-on, and the same kind of sound, goes on in the next episodes. */
+    /** From the list, by hand. If it is still on after a few minutes, it is liked. */
+    fun chose(s: Source) {
+        val other = source != s; take(s); if (!other) return
+        liking?.cancel()
+        liking = scope.launch { var n = 0; while (n < 20) { delay(15_000); if (source != s) return@launch; if (stage == Stage.ON && !paused && !waiting) n++ }; Liked.learn(title, s) }
+    }
+    private var liking: Job? = null
     fun take(s: Source) { hand = s.from to s.facts.dub; patience?.cancel(); play(s, null, true) }
 
     private fun play(s: Source, from: Double? = null, chosen: Boolean = false, keepWay: Boolean = false) {

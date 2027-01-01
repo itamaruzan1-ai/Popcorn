@@ -474,7 +474,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             s.sources.take(120).groupBy { it.addon }.forEach { (addon, l) ->
                 part(addon)
                 l.forEach { x -> entry(listOfNotNull(x.facts.quality, x.facts.hdr, if (x.facts.imax) "IMAX" else null, x.facts.codec, x.facts.sound, if (x.facts.dub) "מדובב" else null, x.bytes?.let(::weight)).joinToString(" · ", transform = ::sided).ifEmpty { x.title.replace('\n', ' ') },
-                    x.file, x.id == s.source?.id) { closeQuietly(); s.take(x) } }
+                    x.file, x.id == s.source?.id) { closeQuietly(); s.chose(x) } }
             }
             if (s.sources.isEmpty() && s.pending == 0) entry("לא נמצאו מקורות", "לחיצה מחפשת שוב") { closeQuietly(); s.again() }
         }
