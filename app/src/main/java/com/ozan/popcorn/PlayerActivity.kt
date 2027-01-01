@@ -310,7 +310,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private fun uncover(on: Boolean) {
         if (on && cover.tag == true) return
         cover.animate().cancel()
-        if (on) { if (cover.visibility == View.VISIBLE) { cover.tag = true; cover.animate().alpha(0f).setStartDelay(kettle.open() - 320).setDuration(380).withEndAction { cover.visibility = View.GONE; cover.tag = null }.start() } }
+        if (on) { if (cover.visibility == View.VISIBLE) { cover.tag = true; cover.animate().alpha(0f).setStartDelay(kettle.open() - 320).setDuration(380).withEndAction { cover.visibility = View.GONE; cover.tag = null; kettle.rest() }.start() } }
         else { if (cover.visibility != View.VISIBLE || cover.tag == true) kettle.again(); cover.tag = null; hideKeys(); cover.alpha = 1f; cover.visibility = View.VISIBLE; if (sitting?.stage != Stage.TROUBLE && panel.visibility != View.VISIBLE) root.requestFocus() }
     }
 

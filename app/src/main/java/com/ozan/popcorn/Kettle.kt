@@ -194,7 +194,9 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
     private val small by lazy { near.map { Bitmap.createScaledBitmap(it, dp(46), dp(46), true) } }
     /** The other look of the same wait, when it was chosen in the settings. */
     private var bag: Bag? = null
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); bag?.close(); bag = null }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); rest() }
+    /** Its pictures aren't needed while the film plays. */
+    fun rest() { bag?.close(); bag = null }
     private val world = Corns()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG); private val at = Matrix(); private val box = RectF(); private val pot = RectF(); private val card = RectF()
     private val warm = Paint(Paint.DITHER_FLAG).apply { shader = RadialGradient(0f, 0f, 1f, intArrayOf(0xCCFF731A.toInt(), 0x33FF520D, 0x00FF520D), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP) }
@@ -218,7 +220,7 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
             if (artUrl == url) (d as? BitmapDrawable)?.bitmap?.let { art = it; artAt = SystemClock.uptimeMillis(); picture.shader = BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP); invalidate() }
         }.build())
     }
-    fun again() { bag?.close(); bag = if (Bag.chosen) Bag(context, film) else null; world.reset(); world.simmering = true; hot = false; begun = 0; finale = 0; cold = false; luck = Random.nextInt(5000); invalidate() }
+    fun again() { if ((bag != null) != Bag.chosen) { bag?.close(); bag = if (Bag.chosen) Bag(context, film) else null } else bag?.reset(); world.reset(); world.simmering = true; hot = false; begun = 0; finale = 0; cold = false; luck = Random.nextInt(5000); invalidate() }
     /** The poster grows once. How long it takes. */
     fun open(): Long { if (finale == 0L) { finale = SystemClock.uptimeMillis(); world.popping = false }; invalidate(); return if (bag == null) 720 else 1060 }
 
