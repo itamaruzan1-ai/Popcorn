@@ -27,8 +27,8 @@ class Bag(private val c: Context, private val sounds: Boolean) {
     companion object {
         const val SWELLING = 78; const val TEARING = 31
         /** The part of the drawn picture that the files hold, and where the full bag itself lies in the whole picture. In shares of it. */
-        val CROP = RectF(0f, 0f, 1f, 1f)
-        val BAG = RectF(0.118f, 0.262f, 0.830f, 0.740f); const val RATIO = 840f / 1080
+        val CROP = RectF(0.10741f, 0.14048f, 0.85741f, 0.83095f)
+        val BAG = RectF(0.146f, 0.263f, 0.844f, 0.739f); const val RATIO = 840f / 1080
         const val STRAIN = 0.14f; const val LATE = 0.4f
         val chosen get() = Prefs.text("popcornShow", "bag") == "bag"
         private val work = Executors.newSingleThreadExecutor { r -> Thread(r, "bag").apply { priority = Thread.NORM_PRIORITY } }
