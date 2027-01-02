@@ -102,6 +102,7 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
     private val sub = c.label(14.5f, 0xE6FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }
     private val marks = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
     private val from = c.label(12f, 0xA6FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }; private val weight = c.label(12f, 0xA6FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }; private val dot = c.label(12f, 0xA6FFFFFF.toInt(), R.font.rubik_medium).apply { soft(); text = "·" }
+    private val disk = ImageView(c).apply { setImageResource(R.drawable.ic_disk); imageTintList = ColorStateList.valueOf(0xA6FFFFFF.toInt()) }
     private val tech = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
     private val who = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; alpha = 0f }
     private val shade = Shade(c).apply { alpha = 0f }
@@ -175,7 +176,8 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         fun sign(res: Int) = ImageView(c).apply { setImageResource(res); imageTintList = ColorStateList.valueOf(0xA6FFFFFF.toInt()) }
         tech.addView(marks, LinearLayout.LayoutParams(WRAP, dp(20)).apply { topMargin = dp(9) })
         tech.addView(LinearLayout(c).apply {
-            gravity = Gravity.CENTER_VERTICAL; clipChildren = false; fun gap(n: Int) = LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(n) }
+            gravity = Gravity.CENTER_VERTICAL; clipChildren = false
+            fun gap(n: Int) = LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(n) }
             addView(sign(R.drawable.ic_sources), LinearLayout.LayoutParams(dp(14), dp(14))); addView(from, gap(6)); addView(dot, gap(7)); addView(disk, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(7) }); addView(weight, gap(6))
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
         who.addView(name, LinearLayout.LayoutParams(WRAP, WRAP)); who.addView(sub, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(4) }); who.addView(tech, LinearLayout.LayoutParams(WRAP, WRAP))
@@ -195,8 +197,6 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         rest.addView(reel, LayoutParams(MATCH, dp(126), Gravity.BOTTOM).apply { bottomMargin = dp(117) })
         addView(rest, LayoutParams(MATCH, MATCH))
     }
-    private val disk get() = (diskSign ?: ImageView(context).apply { setImageResource(R.drawable.ic_disk); imageTintList = ColorStateList.valueOf(0xA6FFFFFF.toInt()) }.also { diskSign = it })
-    private var diskSign: ImageView? = null
 
     // MARK: what it says
 
@@ -211,7 +211,7 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
             val o = own[x]
             val v = if (o != null) ImageView(context).apply { setImageResource(o.first); scaleType = ImageView.ScaleType.FIT_XY; contentDescription = x } else context.label(15.5f, Color.WHITE, R.font.rubik_bold).apply { text = x; soft() }
             // The picture has a quarter of its height around it, for its shade.
-            val p = if (o == null) LinearLayout.LayoutParams(WRAP, WRAP) else { val d = v.let { (it as ImageView).drawable }; val h = dp(o.second) * 1.5f; LinearLayout.LayoutParams((h * d.intrinsicWidth / d.intrinsicHeight).toInt(), h.toInt()) }
+            val p = if (o == null) LinearLayout.LayoutParams(WRAP, WRAP) else { val d = context.getDrawable(o.first)!!; val h = dp(o.second) * 1.5f; LinearLayout.LayoutParams((h * d.intrinsicWidth / d.intrinsicHeight).toInt(), h.toInt()) }
             val edge = if (o == null) 0 else -(dp(o.second) * 0.25f).toInt(); p.marginStart = edge + if (i == 0) 0 else dp(13); p.marginEnd = edge; if (o != null) { p.topMargin = edge; p.bottomMargin = edge }
             marks.addView(v, p)
         }
@@ -236,7 +236,10 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
     fun rest() { if (look == Look.REST) return; look = Look.REST; scenes(false); slow { fade(shade, 0.45f); fade(who, 0.8f); fade(tech, 0f); fade(rest, 0f, true) } }
     private fun slow(f: () -> Unit) { f(); listOf(shade, who, tech, rest).forEach { it.animate().setDuration(700).setInterpolator(DecelerateInterpolator()) } }
     /** The scenes over the line. */
-    fun scenes(on: Boolean) { if (on == (reel.tag == true)) return; reel.tag = on; fade(reel, if (on) 1f else 0f, true); if (!on) reel.forget() }
+    fun scenes(on: Boolean) {
+        if (on == (reel.tag == true)) return
+        reel.tag = on; fade(reel, if (on) 1f else 0f, true); if (!on) reel.forget()
+    }
     val watching get() = reel.tag == true
 
     // MARK: the arrows
