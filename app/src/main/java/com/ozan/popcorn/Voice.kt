@@ -19,7 +19,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.ui.PlayerView
-import kotlin.math.max
 
 /**
  * Sound and picture together. The film's clock is the sound, so moving what that clock says moves the picture against it.
@@ -43,9 +42,8 @@ object Voice {
     @Volatile var tunnel = false; private set
 
     fun init() { plain = Prefs.number("voice", 0); opened = Prefs.number("voiceClosed", 9999).takeIf { it != 9999 } }
-    /** YouTube's own player goes another way than ours and is less behind, so a trailer has a number of its own. Until the owner gives it, five eighths of the film's
-     * (on his box 400 in a film was about 250 in a trailer). */
-    val clip get() = Prefs.number("voiceClip", SAME).let { if (it == SAME) max(0, of(false) * 5 / 8) else it }
+    /** YouTube's own player keeps time by itself, and on the owner's box it fits with nothing added. Only who hears otherwise gives a number. */
+    val clip get() = Prefs.number("voiceClip", 0).let { if (it == SAME) 0 else it }
     const val SAME = 9999
     fun of(closed: Boolean) = if (closed) opened ?: plain else plain
     fun put(v: Int, closed: Boolean) {
