@@ -168,7 +168,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         sitting?.close(); passedSoon = false; goal = null; painted = ""
         words.text = ""; hideKeys(); closePanel()
         val t = o.title
-        name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; hud.title(sided(t.name), "")
+        name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; hud.title(sided(t.name), ""); hud.logo(null)
         backdrop.show(t.backdrop); cover.alpha = 1f; cover.visibility = View.VISIBLE; status.text = "מחפש מקורות…"
         glimpse.close(); kettle.again(); kettle.poster(t.poster)
         val s = Sitting(this, o, this); sitting = s; Playing.now = this
@@ -217,7 +217,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             override fun more() = this@PlayerActivity.more()
             override fun words() = subtitles()
             override fun sound() = sounds()
-            override fun settings() = this@PlayerActivity.settings()
+            override fun light(mode: Int) = ambience(mode)
             override fun toggle() { sitting?.toggle(); linger() }
         }) { glimpse.picture(it) }
         root.addView(hud, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -239,7 +239,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             orientation = LinearLayout.VERTICAL; visibility = View.GONE; background = rounded(0xF0121214.toInt(), dp(22).toFloat())
             addView(panelTitle, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(dp(28), dp(22), dp(28), dp(10)) }); addView(panelScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         }
-        root.addView(panel, FrameLayout.LayoutParams(dp(430), MATCH, Gravity.START).apply { setMargins(dp(20), dp(20), dp(20), dp(20)) })
+        root.addView(panel, FrameLayout.LayoutParams(dp(430), WRAP, Gravity.START or Gravity.TOP).apply { setMargins(dp(20), dp(20), dp(20), dp(20)) })
         size()
     }
     private fun size() { words.textSize = 25f * Prefs.size / 100; higher.textSize = words.textSize / resources.displayMetrics.scaledDensity }
@@ -249,7 +249,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val e = s.episode; val sub = listOfNotNull(e?.let { "עונה ${it.season} · פרק ${it.number}" }, e?.name?.let(::sided)).joinToString("  ·  ")
         line.text = sub; line.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
         hud.title(sided(s.title.name), sub)
-        if (logo.visibility != View.VISIBLE) Nuvio.logo(s.details)?.let { path -> if (logo.tag != path) { logo.tag = path; logo.logo(Nuvio.logos(s.details)) { if (it && sitting === s) { logo.visibility = View.VISIBLE; name.visibility = View.GONE } } } }
+        if (logo.visibility != View.VISIBLE) Nuvio.logo(s.details)?.let { path -> if (logo.tag != path) { logo.tag = path; hud.logo(Nuvio.logos(s.details)); logo.logo(Nuvio.logos(s.details)) { if (it && sitting === s) { logo.visibility = View.VISIBLE; name.visibility = View.GONE } } } }
         if (kettle.bare) s.details?.text("poster_path")?.let(kettle::poster)
         if (s.title.backdrop == null) s.details?.text("backdrop_path")?.let { backdrop.show(it) }
         hud.series(s.next != null, s.series); hud.paused(s.paused); tellSource(s)
@@ -262,7 +262,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         }
         // The light of the room. A short stop, as of a jump, isn't a pause.
         if (s.episode?.let { it.season to it.number } != lit) { lit = s.episode?.let { it.season to it.number }; Ambience.another() }
-        hands.removeCallbacks(calm); if (s.stage == Stage.ON) { if (s.paused) hands.postDelayed(calm, 900) else { Ambience.plays(); eyes.open() } } else eyes.shut()
+        hands.removeCallbacks(calm); if (s.stage == Stage.ON) { if (s.paused) hands.postDelayed(calm, 900) else { Ambience.plays(); eyes.open() } } else { eyes.shut(); if (s.stage == Stage.LOOKING || s.stage == Stage.STARTING) Ambience.cooks() else Ambience.cools() }
         if (redraw != null && panel.visibility == View.VISIBLE && live) refill()
         // Stopped from the phone, or going on after a long pause.
         if (s.stage == Stage.ON && panel.visibility != View.VISIBLE) { if (s.paused && goal == null) { if (hud.look == Hud.Look.HIDDEN) hands.postDelayed(leaveKeys, 900) } else if (hud.look == Hud.Look.REST) hideKeys() }
@@ -298,7 +298,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         hud.bar.let { it.length = s.length; it.time = s.time; it.ready = s.buffered; it.goal = goal }
         val now = clock(t); if (now != painted) { painted = now; hud.times(now, if (s.length > 0) clock(s.length - t) else ""); hud.reel.stamp = now; hud.reel.invalidate() }
         if (hud.shown) {
-            hud.bar.invalidate(); tellSource(s)
+            hud.bar.invalidate(); tellSource(s); glow()
             // Later and later while it stands.
             val hour = java.text.SimpleDateFormat("H:mm", java.util.Locale.US); val at = System.currentTimeMillis()
             hud.clock(ltr(hour.format(at)) + if (s.length > 0) "  ·  מסתיים ב־" + ltr(hour.format(at + ((s.length - t) * 1000 / s.player.playbackParameters.speed).toLong())) else "")
@@ -422,7 +422,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             return true
         }
         linger()
-        if (k == KeyEvent.KEYCODE_BACK) { if (!down) hideKeys(); return true }
+        if (k == KeyEvent.KEYCODE_BACK) { if (!down) { if (hud.choosing) hud.close(true) else hideKeys() }; return true }
         if (hud.bar.isFocused) when {
             k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT -> { if (down) jump(if (k == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1, e.repeatCount); return true }
             ok -> { if (down && e.repeatCount == 0) { if (goal != null) { hands.removeCallbacks(arrive); arrive.run(); hideKeys() } else s.toggle() }; return true }
@@ -549,27 +549,44 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         }
     }
 
+    /** One line of the choices: a picture, what it is, and a switch or what stands now. It changes where it stands. */
+    private fun option(icon: Int, main: String, small: String? = null, on: (() -> Boolean)? = null, value: () -> String = { "" }, click: () -> Unit) {
+        val sign = ImageView(this).apply { setImageResource(icon); setColorFilter(CREAM) }; val a = label(15.5f, CREAM, R.font.rubik_medium).apply { text = main }; val b = small?.let { label(12f, DIM, lines = 2).apply { text = it } }
+        val now = label(14f, CORN, R.font.rubik_medium); val switch = on?.let { SetupScreen.Switch(this) }
+        fun again() { now.text = value(); on?.let { switch?.on = it() } }
+        panelList.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true; minimumHeight = dp(46); setPadding(dp(14), dp(7), dp(14), dp(7)); contentDescription = main
+            background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(14).toFloat())); addState(intArrayOf(), rounded(0x14FFFFFF, dp(14).toFloat())) }
+            addView(sign, LinearLayout.LayoutParams(dp(21), dp(21)).apply { marginEnd = dp(13) })
+            addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(a); b?.let { addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(2) }) } }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            addView(switch ?: now, if (switch != null) LinearLayout.LayoutParams(dp(44), dp(26)).apply { marginStart = dp(12) } else LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(12) })
+            setOnFocusChangeListener { _, f -> a.setTextColor(if (f) NIGHT else CREAM); b?.setTextColor(if (f) 0xFF4A4A50.toInt() else DIM); now.setTextColor(if (f) NIGHT else CORN); sign.setColorFilter(if (f) NIGHT else CREAM); switch?.lit = f }
+            setOnClickListener { click(); again() }
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(6) })
+        again()
+    }
     private fun more() {
         val s = sitting ?: return
         panel("אפשרויות") {
-            entry("מצב אווירה: ${listOf("כבוי", "רק לד הטלוויזיה", "לד ותקרה")[Ambience.mode]}", "האור בחדר. משתנה מיד") {
-                Ambience.choose((Ambience.mode + 1) % 3); if (Ambience.on && s.stage == Stage.ON && !s.paused) { Ambience.plays(); eyes.open() } else if (!Ambience.on) eyes.shut(); refill()
-            }
-            entry("מקור מועדף: ${Prefs.rule(s.title).title}", if (s.series) "לכל הסדרה, מהפעם הבאה" else "מהפעם הבאה") { val r = SourceRule.entries; Door.forget(s.title); Prefs.put("rule.${s.title.key}", r[(Prefs.rule(s.title).ordinal + 1) % r.size].name); refill() }
-            entry("מילוי המסך: ${if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) "כן" else "לא"}", "מעלים פסים שחורים וחותך מעט מהצדדים") { screen.resizeMode = if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM; refill() }
+            part(if (s.series) "הסדרה הזאת" else "הסרט הזה")
+            option(R.drawable.ic_sources, "מקור מועדף", if (s.series) "לכל הסדרה, מהפעם הבאה" else "מהפעם הבאה", value = { Prefs.rule(s.title).title }) { val r = SourceRule.entries; Door.forget(s.title); Prefs.put("rule.${s.title.key}", r[(Prefs.rule(s.title).ordinal + 1) % r.size].name) }
+            option(R.drawable.ic_fill, "מילוי המסך", "מעלים פסים שחורים וחותך מעט מהצדדים", { screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM }) { screen.resizeMode = if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM }
+            part("ניגון")
+            option(R.drawable.ic_jump, "משך קפיצה", value = { "${Prefs.jump} שניות" }) { Prefs.put("jump", when (Prefs.jump) { 10 -> 15; 15 -> 30; 30 -> 5; else -> 10 }) }
+            option(R.drawable.ic_episodes, "מעבר לבד לפרק הבא", on = { Prefs.next }) { Prefs.put("autoNext", !Prefs.next) }
+            option(R.drawable.ic_skip, "כפתור דילוג על הפתיח", on = { Prefs.flag("skipIntro", true) }) { Prefs.put("skipIntro", !Prefs.flag("skipIntro", true)) }
+            part("תמונה")
+            option(R.drawable.ic_film, "איכות מרבית", "מהפעם הבאה", value = { if (Prefs.most == 2160) "4K" else ltr("${Prefs.most}p") }) { Prefs.put("mostLines", when (Prefs.most) { 2160 -> 1080; 1080 -> 720; else -> 2160 }) }
+            option(R.drawable.ic_rate, "התאמת קצב התמונה לסרט", "המסך מחשיך לרגע. מהפעם הבאה", { Prefs.rate }) { Prefs.put("matchRate", !Prefs.rate) }
         }
     }
-
-    private fun settings() {
-        sitting ?: return
-        panel("הגדרות נגן") {
-            entry("לעבור לבד לפרק הבא: ${if (Prefs.next) "כן" else "לא"}") { Prefs.put("autoNext", !Prefs.next); refill() }
-            entry("קפיצה: ${Prefs.jump} שניות") { Prefs.put("jump", when (Prefs.jump) { 10 -> 15; 15 -> 30; 30 -> 5; else -> 10 }); refill() }
-            entry("הכי גבוה: ${if (Prefs.most == 2160) "4K" else "${Prefs.most}p"}", "מהפעם הבאה") { Prefs.put("mostLines", when (Prefs.most) { 2160 -> 1080; 1080 -> 720; else -> 2160 }); refill() }
-            entry("כפתור דילוג על הפתיח: ${if (Prefs.flag("skipIntro", true)) "כן" else "לא"}") { Prefs.put("skipIntro", !Prefs.flag("skipIntro", true)); refill() }
-            entry("התאמת קצב התמונה לסרט: ${if (Prefs.rate) "כן" else "לא"}", "המסך מחשיך לרגע. מהפעם הבאה") { Prefs.put("matchRate", !Prefs.rate); refill() }
-        }
+    /** At once, and the film goes on. In a pause the room gets the light of a pause. */
+    private fun ambience(mode: Int) {
+        val s = sitting ?: return; if (mode == Ambience.mode) return
+        Ambience.choose(mode); if (mode == 0) eyes.shut() else if (s.stage == Stage.ON) { Ambience.plays(); if (s.paused) Ambience.paused() else eyes.open() }
+        glow(); linger()
     }
+    private fun glow() = hud.light(if (!Ambience.on) null else Ambience.glow ?: 0xFFB66E)
 
     // MARK: others
 

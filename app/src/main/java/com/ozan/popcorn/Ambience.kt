@@ -179,7 +179,7 @@ object Ambience {
     val lamp get() = Prefs.text("moodLamp", "10.0.0.18"); val strip get() = Prefs.text("moodStrip", "")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private sealed class Want { object Film : Want(); object Pause : Want(); object Leave : Want(); data class Scene(val h: Hue) : Want(); object Try : Want(); object Ring : Want() }
+    private sealed class Want { object Film : Want(); object Pause : Want(); object Leave : Want(); data class Scene(val h: Hue) : Want(); object Try : Want(); object Ring : Want(); object Cook : Want(); object Cool : Want() }
     private val wants = Channel<Want>(Channel.UNLIMITED)
     private val ceiling = Ceiling { lampSaid(it) }; private val band = Strip { stripSaid(it) }
     private var wasLamp: JSONObject? = null; private var wasStrip: JSONObject? = null
@@ -198,7 +198,8 @@ object Ambience {
     init {
         scope.launch {
             while (true) {
-                var w = wants.receive()
+                // While the corn heats up, the light breathes with it between two wishes.
+                var w = if (beat >= 0) withTimeoutOrNull(1700) { wants.receive() } ?: run { runCatching { breathe() }; null } ?: continue else wants.receive()
                 // Only the newest matters, unless the room was asked to go back on the way.
                 while (true) { val n = wants.tryReceive().getOrNull() ?: break; if (w != n && (w == Want.Leave || w == Want.Ring || (w == Want.Film && n !is Want.Scene && n != Want.Leave) || (w == Want.Film && !inside && n != Want.Leave))) { runCatching { serve(w) } }; w = n }
                 runCatching { serve(w) }.onFailure { say("$w: $it") }
@@ -206,11 +207,30 @@ object Ambience {
         }
     }
 
+    // MARK: the popcorn
+
+    /** How many breaths there were since the pot went on the fire. -1: it isn't on. */
+    @Volatile private var beat = -1
+    val cooksAlong get() = Prefs.flag("moodCook", true)
+    /** Ember and gold by turns, warmer with every breath. With the ceiling they pass it to each other, so that the light goes round the room. */
+    private suspend fun breathe() {
+        if (!inside || free) return; val heat = min(beat, 7) / 7f; val up = beat % 2 == 0; beat++
+        fun of(hot: Boolean) = if (hot) 40f to (0.34f + 0.3f * heat) else 16f to (0.07f + 0.05f * heat); val k = if (soft) 0.5f else 1f
+        val a = of(up); val b = of(!up)
+        paint(Hue(a.first, 90f, max(1, (b.second * 52 * k).roundToInt()), max(2, (a.second * 100 * k).roundToInt())), 1500, keep = false)
+    }
+
     // MARK: what the player tells
 
     private var told: String? = null
     /** A film began, or goes on. */
     fun plays() { if (!on) return; if (told != "plays") { told = "plays"; wants.trySend(Want.Film) } }
+    /** The search for a source, with the popcorn on the screen. */
+    fun cooks() { if (!on || !cooksAlong || told == "cooks") return; told = "cooks"; wants.trySend(Want.Cook) }
+    /** Nothing was found, or one is asked to choose: calm light. */
+    fun cools() { if (told != "cooks") return; told = "cools"; wants.trySend(Want.Cool) }
+    /** What the strip shows now, for the small halo on the key. */
+    val glow: Int? get() = if (!on || !inside || free) null else synchronized(mine) { mine.lastOrNull()?.second }?.rgb
     fun paused() { if (!on || told != "plays") return; told = "paused"; wants.trySend(Want.Pause) }
     /** Another one: whoever changed the light has had it until now. */
     fun another() { if (free) { free = false; inside = false; Prefs.put("moodBefore", "") }; told = null }
@@ -230,7 +250,10 @@ object Ambience {
 
     private suspend fun serve(w: Want) {
         when (w) {
-            Want.Film -> if (!free) { if (!inside) enter() else shown?.takeIf { scene }?.let { paint(it, 1200) } ?: paint(film, 1200) }
+            Want.Cook -> if (!free) { if (!inside) enter(Hue(16f, 90f, if (soft) 2 else 4, if (soft) 5 else 9)); beat = 0 }
+            Want.Cool -> { beat = -1; if (inside && !free) paint(film, 1200) }
+            // It pops: one warm flash, and then the light of the film.
+            Want.Film -> if (!free) { val popped = beat >= 0; beat = -1; if (inside && popped) { paint(Hue(42f, 48f, if (soft) 14 else 30, if (soft) 30 else 62), 250, keep = false); delay(900); shown = null }; if (!inside) enter() else shown?.takeIf { scene }?.let { paint(it, 1200) } ?: paint(film, 1200) }
             Want.Pause -> if (inside && !free) paint(rest, 900, keep = false)
             is Want.Scene -> if (inside && !free && told == "plays") {
                 if (shown?.differs(w.h) == false) return
@@ -240,17 +263,17 @@ object Ambience {
                 if (doubt) { doubt = false; val d = band.read(); if (!ours(d)) return touched("strip $d") }
                 paint(w.h, 1800)
             }
-            Want.Leave -> leave()
+            Want.Leave -> { beat = -1; leave() }
             Want.Ring -> if (inside && !free) wasLamp?.let { l -> ceiling.fade = 1200; val h = synchronized(mine) { mine.lastOrNull()?.second } ?: film; if (ring) ceiling.paint(h) else ceiling.ringBack(l) }
             Want.Try -> { free = false; find(true); if (!inside) { enter(); delay(4000); leave() } }
         }
     }
 
-    private suspend fun enter() {
+    private suspend fun enter(first: Hue? = null) {
         if (strip.isEmpty()) find(false)
         // What was left from a film that was cut off in the middle is the room as it was, as long as it still looks the way it was left.
         val kept = runCatching { JSONObject(Prefs.text("moodBefore", "")) }.getOrNull()?.takeIf { System.currentTimeMillis() - it.optLong("at") < 43_200_000 }
-        val h = film
+        val h = first ?: film
         coroutineScope {
             val a = async { runCatching { val n = ceiling.read(); if (kept?.has("lamp") == true && !Ceiling.white(n) && n.optString("bg_power") == "on") kept.getJSONObject("lamp") else n }.onFailure { say("no ceiling: $it") }.getOrNull() }
             val b = async { runCatching { val n = band.read(); if (kept?.has("strip") == true && kept.optJSONObject("last")?.let { near(n, it) } == true) kept.getJSONObject("strip") else n }.onFailure { say("no strip: $it") }.getOrNull() }

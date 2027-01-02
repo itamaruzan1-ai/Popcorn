@@ -197,6 +197,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                     pick("האור", "ענבר חם וקבוע, או צבע שמתחלף עם הסרט. כשאין לסרט גרסה קלה, נשאר ענבר", { if (Ambience.scene) "לפי הסצנה" else "ענבר חם" }) { Prefs.put("moodKind", if (Ambience.scene) "film" else "scene") }
                     flag("סנכרון הצבע העליון של התקרה", "כבוי: רק לד הטלוויזיה משנה צבע", "moodRing", false) { Ambience.ringChanged() }
                     pick("עוצמה", null, { if (Prefs.flag("moodSoft", false)) "עדינה" else "רגילה" }) { Prefs.put("moodSoft", !Prefs.flag("moodSoft", false)) }
+                    flag("האור נושם עם הפופקורן", "בזמן שמחפשים מקור: אור חם שמתחזק, והבזק קטן כשהסרט מתחיל", "moodCook", true)
                     pick("לנסות בחדר עכשיו", "האור משתנה לכמה שניות וחוזר", { "" }) { Ambience.test() }
                 }
             }
@@ -252,7 +253,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
     }
 
     /** In the gold of the corn when it is on. Green is kept for a connection that is well. */
-    private class Switch(c: Context) : View(c) {
+    class Switch(c: Context) : View(c) {
         private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); private var way = -1f; private var run: android.animation.ValueAnimator? = null
         var lit = false; set(v) { field = v; invalidate() }
         var on = false; set(v) { field = v; val to = if (v) 1f else 0f; if (way < 0) { way = to; invalidate() } else if (way != to) { run?.cancel(); run = android.animation.ValueAnimator.ofFloat(way, to).setDuration(160).apply { addUpdateListener { way = it.animatedValue as Float; invalidate() }; start() } } }
