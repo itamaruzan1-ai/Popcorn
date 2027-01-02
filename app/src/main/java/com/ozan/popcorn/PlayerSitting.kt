@@ -622,7 +622,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     /** On some streamers the picture can freeze while the sound goes on. A tiny step back opens it again, as the owner would do by hand. */
     private fun thaw(t: Double) {
         val c = player.videoDecoderCounters ?: return; c.ensureUpdated(); val n = c.renderedOutputBufferCount
-        if (n != pictures || !player.isPlaying || waiting || now - sought < 5000 || (length > 0 && t > length - 8)) { pictures = n; movedAt = now; return }
+        if (n == 0 || n != pictures || !player.isPlaying || waiting || now - sought < 5000 || (length > 0 && t > length - 8)) { pictures = n; movedAt = now; return }
         if (now - movedAt < 3500 || now - thawed < 20_000) return
         android.util.Log.i("Popcorn", "the picture stands at $t, opening it again"); thawed = now; movedAt = now; seek(max(0.0, t - 1))
     }

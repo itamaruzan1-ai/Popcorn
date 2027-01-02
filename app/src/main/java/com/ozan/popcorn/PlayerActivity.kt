@@ -47,13 +47,13 @@ fun clock(t: Double): String { val s = max(0, t.toInt()); return if (s >= 3600) 
 
 /** White words with a black edge, readable on any picture. */
 class WordsView(c: Context) : TextView(c) {
+    private var spaced = false
     init {
         face(); gravity = Gravity.CENTER; textAlignment = TEXT_ALIGNMENT_CENTER; textDirection = TEXT_DIRECTION_FIRST_STRONG
         setTextColor(Color.WHITE); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
         // A comma or a digit from another font would push its line away from the other one.
-        isFallbackLineSpacing = false; includeFontPadding = false; spaced = true; even()
+        if (android.os.Build.VERSION.SDK_INT >= 28) isFallbackLineSpacing = false; includeFontPadding = false; spaced = true; even()
     }
-    private var spaced = false
     /** The same distance between two lines in every font, whatever room the font itself asks for. */
     private fun even() { if (spaced) { val f = paint.fontMetrics; setLineSpacing(textSize * 1.2f - (f.descent - f.ascent), 1f) } }
     override fun setTextSize(unit: Int, size: Float) { super.setTextSize(unit, size); even() }
