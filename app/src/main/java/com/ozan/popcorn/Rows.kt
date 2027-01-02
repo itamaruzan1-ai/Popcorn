@@ -185,7 +185,7 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
             name.text = r.title
             logo.visibility = if (r.logo == null) View.GONE else View.VISIBLE
             val own = r.logo == Israel.ESKIMO
-            logo.layoutParams = (logo.layoutParams as LinearLayout.LayoutParams).apply { width = c.dp(26); height = c.dp(if (own) 38 else 26) }
+            logo.layoutParams = (logo.layoutParams as LinearLayout.LayoutParams).apply { width = itemView.context.dp(26); height = itemView.context.dp(if (own) 38 else 26) }
             if (own) { logo.show(null); logo.setImageResource(R.drawable.eskimo) } else logo.show(Tmdb.image(r.logo, "w92"))
             if (again) items.submit(r.items) else { items.reset(r.items); grid.selectedPosition = (places[r.id] ?: 0).coerceIn(0, maxOf(0, r.items.size - 1)) }
         }
