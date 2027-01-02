@@ -215,7 +215,8 @@ object Ambience {
     /** Ember and gold by turns, warmer with every breath. With the ceiling they pass it to each other, so that the light goes round the room. */
     private suspend fun breathe() {
         if (!inside || free) return; val heat = min(beat, 7) / 7f; val up = beat % 2 == 0; beat++
-        fun of(hot: Boolean) = if (hot) 40f to (0.34f + 0.3f * heat) else 16f to (0.07f + 0.05f * heat); val k = if (soft) 0.5f else 1f
+        fun of(hot: Boolean) = if (hot) 40f to (0.34f + 0.3f * heat) else 16f to (0.07f + 0.05f * heat)
+        val k = if (soft) 0.5f else 1f
         val a = of(up); val b = of(!up)
         paint(Hue(a.first, 90f, max(1, (b.second * 52 * k).roundToInt()), max(2, (a.second * 100 * k).roundToInt())), 1500, keep = false)
     }

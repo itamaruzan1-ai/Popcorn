@@ -168,7 +168,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         sitting?.close(); passedSoon = false; goal = null; painted = ""
         words.text = ""; hideKeys(); closePanel()
         val t = o.title
-        name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; hud.title(sided(t.name), ""); hud.logo(null)
+        name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; hud.title(sided(t.name), ""); hud.logo(null); logo.tag = null
         backdrop.show(t.backdrop); cover.alpha = 1f; cover.visibility = View.VISIBLE; status.text = "מחפש מקורות…"
         glimpse.close(); kettle.again(); kettle.poster(t.poster)
         val s = Sitting(this, o, this); sitting = s; Playing.now = this
