@@ -28,15 +28,23 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** The focus comes and goes as one soft movement: everything that changes follows the same number from 0 to 1, also when it is called back half way. */
+private class Glide(private val tell: (Float) -> Unit) {
+    private var at = 0f; private var run: android.animation.ValueAnimator? = null
+    fun to(on: Boolean) { run?.cancel(); run = android.animation.ValueAnimator.ofFloat(at, if (on) 1f else 0f).apply { duration = Hud.SWIFT; interpolator = android.view.animation.PathInterpolator(0.3f, 0f, 0.15f, 1f); addUpdateListener { at = it.animatedValue as Float; tell(at) }; start() } }
+}
+private val blend = android.animation.ArgbEvaluator()
+private fun between(a: Int, b: Int, t: Float) = blend.evaluate(t, a, b) as Int
+
 /** The line of time. Fills from left to right, as on every player. */
 class TimeBar(c: Context) : View(c) {
     var length = 0.0; var time = 0.0; var ready = 0.0; var goal: Double? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     /** 0: thin and quiet, 1: who stands on it can pull it. */
-    private var lit = 0f; private var run: android.animation.ValueAnimator? = null
+    private var lit = 0f; private val glide = Glide { lit = it; invalidate() }
     init {
         isFocusable = true; layoutDirection = LAYOUT_DIRECTION_LTR; contentDescription = "פס הזמן"
-        setOnFocusChangeListener { _, on -> run?.cancel(); run = android.animation.ValueAnimator.ofFloat(lit, if (on) 1f else 0f).apply { duration = Hud.SWIFT; interpolator = DecelerateInterpolator(); addUpdateListener { lit = it.animatedValue as Float; invalidate() }; start() } }
+        setOnFocusChangeListener { _, on -> glide.to(on) }
     }
     override fun onDraw(c: Canvas) {
         // The line reaches both ends, so that the times stand equally near on either side. The knob may go over them.
@@ -97,7 +105,7 @@ class Reel(c: Context, private val picture: (Int) -> Bitmap?) : View(c) {
 @SuppressLint("ViewConstructor")
 class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : FrameLayout(c) {
     interface Does { fun leave(); fun restart(); fun next(); fun episodes(); fun sources(); fun more(); fun words(); fun sound(); fun light(mode: Int); fun choosing(); fun toggle() }
-    companion object { /** Eight of a hundred of the screen, on both sides of the line. */ const val EDGE = 77; const val DUB = "מדובב"; const val FADE = 220L; const val SWIFT = 150L; /** From here up nothing of the keys is in the way of the words. */ const val CLEAR = 133 }
+    companion object { /** Eight of a hundred of the screen, on both sides of the line. */ const val EDGE = 77; const val DUB = "מדובב"; const val FADE = 220L; const val SWIFT = 230L; /** From here up nothing of the keys is in the way of the words. */ const val CLEAR = 133 }
 
     /** SHOWN, or nothing at all, or in a long pause only whose film it is. */
     enum class Look { HIDDEN, SHOWN, REST }
@@ -124,8 +132,9 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
     private val tip = c.label(13f, Color.WHITE, R.font.rubik_medium).apply { soft(); alpha = 0f }
     private val play = ImageView(c).apply {
         isFocusable = true; isClickable = true; scaleType = ImageView.ScaleType.CENTER_INSIDE; setPadding(dp(12), dp(12), dp(12), dp(12)); outlineProvider = null
-        background = android.graphics.drawable.StateListDrawable().apply { setEnterFadeDuration(SWIFT.toInt()); setExitFadeDuration(SWIFT.toInt()); addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(27).toFloat())); addState(intArrayOf(), rounded(0x2EFFFFFF, dp(27).toFloat(), dp(1), 0x40FFFFFF)) }
-        imageTintList = tint(); setOnClickListener { does.toggle() }
+        val face = rounded(0x2EFFFFFF, dp(27).toFloat(), dp(1), 0x40FFFFFF); background = face; imageTintList = ColorStateList.valueOf(Color.WHITE)
+        val glide = Glide { t -> face.setColor(between(0x2EFFFFFF, Color.WHITE, t)); face.setStroke(dp(1), between(0x40FFFFFF, 0x00FFFFFF, t)); imageTintList = ColorStateList.valueOf(between(Color.WHITE, NIGHT, t)) }
+        setOnFocusChangeListener { _, on -> glide.to(on) }; setOnClickListener { does.toggle() }
     }
     private val actions = listOf(action(R.drawable.ic_leave, "חזרה") { does.leave() }, action(R.drawable.ic_replay, "מההתחלה") { does.restart() }, action(R.drawable.ic_skip, "הפרק הבא") { does.next() }, action(R.drawable.ic_episodes, "פרקים") { does.episodes() },
         action(R.drawable.ic_sources, "מקורות") { does.sources() }, action(R.drawable.ic_more, "אפשרויות") { does.more() })
@@ -165,7 +174,6 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         menu.animate().cancel(); menu.animate().alpha(0f).scaleX(0.6f).scaleY(0.5f).setDuration(140).withEndAction { if (!choosing) { menu.visibility = GONE } }.start()
     }
 
-    private fun tint() = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, Color.WHITE))
     private fun TextView.soft() = setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), 0xCC000000.toInt())
     private fun action(icon: Int, what: String, click: () -> Unit) = FrameLayout(context).apply {
         isFocusable = true; isClickable = true; contentDescription = what
@@ -173,8 +181,9 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         val disc = View(context).apply { background = rounded(Color.WHITE, dp(20).toFloat()); alpha = 0f; scaleX = 0.7f; scaleY = 0.7f }; addView(disc, LayoutParams(dp(40), dp(40), Gravity.CENTER))
         val sign = ImageView(context).apply { setImageResource(icon); imageTintList = ColorStateList.valueOf(Color.WHITE) }; addView(sign, LayoutParams(dp(25), dp(25), Gravity.CENTER))
         setOnClickListener { click() }
+        val glide = Glide { t -> disc.alpha = t; disc.scaleX = 0.7f + 0.3f * t; disc.scaleY = disc.scaleX; sign.imageTintList = ColorStateList.valueOf(between(Color.WHITE, NIGHT, t)) }
         setOnFocusChangeListener { v, on ->
-            disc.animate().alpha(if (on) 1f else 0f).scaleX(if (on) 1f else 0.7f).scaleY(if (on) 1f else 0.7f).setDuration(150).start(); sign.imageTintList = ColorStateList.valueOf(if (on) NIGHT else Color.WHITE)
+            glide.to(on)
             if (on) { above = v; tip.text = what; tip.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED); tip.post { val row = v.parent as View; tip.translationX = row.left + v.left + (v.width - tip.width) / 2f }; tip.animate().cancel(); tip.alpha = 0f; tip.translationY = -dp(4).toFloat(); tip.animate().alpha(1f).translationY(0f).setDuration(180).start() }
             else if (actions().none { it.isFocused }) tip.animate().alpha(0f).setDuration(120).start()
         }
@@ -188,14 +197,15 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         private val line = View(c).apply { setBackgroundColor(0x4DFFFFFF) }; private val second = c.label(13.5f, 0xBFFFFFFF.toInt(), R.font.rubik_medium)
         init {
             gravity = Gravity.CENTER; isFocusable = true; isClickable = true; contentDescription = what ?: "מצב אווירה"; val h = dp(15).toFloat()
-            background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, h)); addState(intArrayOf(), rounded(0x2EFFFFFF, h, dp(1), 0x38FFFFFF)) }
+            val face = rounded(0x2EFFFFFF, h, dp(1), 0x38FFFFFF); background = face
             addView(sign, LayoutParams(dp(if (what == null) 18 else 16), dp(if (what == null) 18 else 16)))
             if (first != null) { setPadding(dp(11), 0, dp(11), 0); addView(first, LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) }); addView(line, LayoutParams(dp(1), dp(13)).apply { marginStart = dp(8); marginEnd = dp(8) }); addView(second) }
             setOnClickListener { click() }
-            setOnFocusChangeListener { v, on ->
-                if (on) below = v; val k = if (on) 1.06f else 1f; v.animate().scaleX(k).scaleY(k).setDuration(140).start(); val t = if (on) NIGHT else Color.WHITE
-                sign.imageTintList = ColorStateList.valueOf(t); first?.setTextColor(t); second.setTextColor(if (on) 0xFF4A4A50.toInt() else 0xBFFFFFFF.toInt()); line.setBackgroundColor(if (on) 0x40000000 else 0x4DFFFFFF)
+            val glide = Glide { t ->
+                face.setColor(between(0x2EFFFFFF, Color.WHITE, t)); face.setStroke(dp(1), between(0x38FFFFFF, 0x00FFFFFF, t)); scaleX = 1 + 0.05f * t; scaleY = scaleX; val ink = between(Color.WHITE, NIGHT, t)
+                sign.imageTintList = ColorStateList.valueOf(ink); first?.setTextColor(ink); second.setTextColor(between(0xBFFFFFFF.toInt(), 0xFF4A4A50.toInt(), t)); line.setBackgroundColor(between(0x4DFFFFFF, 0x40000000, t))
             }
+            setOnFocusChangeListener { v, on -> if (on) below = v; glide.to(on) }
         }
         fun now(s: String?) { val v = if (s == null) GONE else VISIBLE; line.visibility = v; second.visibility = v; if (second.text.toString() != (s ?: "")) second.text = s ?: "" }
     }
