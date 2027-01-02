@@ -338,7 +338,10 @@ class GenreScreen(a: MainActivity, private val filter: Filter, private var kind:
             clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(14), dp(48), dp(8))
             addView(LinearLayout(a).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(ImageView(a).apply { setImageResource(filter.icon); imageTintList = android.content.res.ColorStateList.valueOf(CREAM) }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
+                addView(ImageView(a).apply {
+                    if (Alive.length(a, filter.name) > 0) setImageDrawable(AliveSign(a, filter.name).also { s -> postDelayed({ s.start() }, 500) }) else setImageResource(filter.icon)
+                    imageTintList = android.content.res.ColorStateList.valueOf(CREAM)
+                }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
                 addView(a.label(26f, CREAM, R.font.rubik_black).apply { text = filter.title })
             }, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.START or Gravity.CENTER_VERTICAL))
             addView(kinds, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.CENTER))

@@ -418,10 +418,13 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
                 addView(name, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
             }
             wire(itemView, 1.07f)
+            // Its sign comes to life when one stands on it.
+            val was = itemView.onFocusChangeListener
+            itemView.setOnFocusChangeListener { v, on -> was?.onFocusChange(v, on); (name.compoundDrawablesRelative[0] as? AliveSign)?.let { if (on) it.start() else it.stop() } }
         }
         fun bind(i: Item.Cover) {
             itemView.background = if (i.moving) rounded(Color.parseColor("#F6C244"), itemView.dp(12).toFloat()) else itemView.context.plate(); itemView.contentDescription = i.text
-            name.text = i.text; name.setTextColor(if (i.moving) Color.BLACK else Color.WHITE); name.icon(i.icon)
+            name.text = i.text; name.setTextColor(if (i.moving) Color.BLACK else Color.WHITE); name.alive(i.icon, i.id.substringAfter(':'))
         }
     }
 

@@ -121,6 +121,12 @@ fun TextView.icon(res: Int?) {
     setCompoundDrawablesRelative(d, null, null, null)
     compoundDrawablePadding = dp(8)
 }
+/** The same place and size, for a sign that can come to life. */
+fun TextView.alive(res: Int, name: String) {
+    if (Alive.length(context, name) == 0L) return icon(res)
+    val n = if (name == "horror") (dp(18) * 1.25f).toInt() else dp(18)
+    setCompoundDrawablesRelative(AliveSign(context, name).apply { setBounds(0, 0, n, n); setTintList(textColors) }, null, null, null); compoundDrawablePadding = dp(8)
+}
 /** The jaw of the clapper comes down once on its board, and up again. Its picture has the jaw in a part of its own. */
 fun TextView.clap() {
     val d = context.getDrawable(R.drawable.ic_clap) as? android.graphics.drawable.AnimatedVectorDrawable ?: return
