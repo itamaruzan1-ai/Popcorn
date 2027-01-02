@@ -205,7 +205,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
     private fun drop() { if (moving == null) return; moving = null; build() }
     override fun arrow(key: Int): Boolean {
         val f = moving ?: return false; val l = Filter.order.toMutableList(); val at = l.indexOf(f); val to = at + if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT) 1 else -1
-        if (to in l.indices) { l.removeAt(at); l.add(to, f); Filter.order = l; build(); adapter.place("filters", to) }
+        if (to in l.indices) { l.removeAt(at); l.add(to, f); Filter.order = l; build(); grid.post { adapter.place("filters", to) } }
         return true
     }
     override fun focus(item: Item) { if (moving != null && !item.id.startsWith("filter:")) drop() }
