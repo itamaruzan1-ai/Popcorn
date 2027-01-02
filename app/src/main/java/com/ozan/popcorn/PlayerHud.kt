@@ -210,7 +210,7 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         val own = mapOf("Dolby Vision" to (R.drawable.mark_vision to 19), "Atmos" to (R.drawable.mark_atmos to 14), "HDR10+" to (R.drawable.mark_hdr10plus to 15), "IMAX" to (R.drawable.mark_imax to 13), "TrueHD" to (R.drawable.mark_truehd to 16), "DTS" to (R.drawable.mark_dts to 14), "DD+" to (R.drawable.mark_ddplus to 15))
         l.forEachIndexed { i, x ->
             val o = own[x]
-            val v = if (o != null) ImageView(context).apply { setImageResource(o.first); scaleType = ImageView.ScaleType.FIT_XY; contentDescription = x } else context.label(15.5f, Color.WHITE, R.font.rubik_bold).apply { text = x; soft() }
+            val v = if (o != null) ImageView(context).apply { setImageResource(o.first); scaleType = ImageView.ScaleType.FIT_XY; contentDescription = x } else context.label(15.5f, Color.WHITE, R.font.rubik_bold).apply { text = x; soft(); translationY = -dp(1).toFloat() }
             // The picture has a quarter of its height around it, for its shade.
             val p = if (o == null) LinearLayout.LayoutParams(WRAP, WRAP) else { val d = context.getDrawable(o.first)!!; val h = dp(o.second) * 1.5f; LinearLayout.LayoutParams((h * d.intrinsicWidth / d.intrinsicHeight).toInt(), h.toInt()) }
             val edge = if (o == null) 0 else -(dp(o.second) * 0.25f).toInt(); p.marginStart = edge + if (i == 0) 0 else dp(13); p.marginEnd = edge; if (o != null) { p.topMargin = edge; p.bottomMargin = edge }
