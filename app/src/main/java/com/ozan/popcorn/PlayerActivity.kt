@@ -582,6 +582,9 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private fun more() {
         val s = sitting ?: return
         panel("עוד") {
+            entry("מצב אווירה: ${listOf("כבוי", "רק לד הטלוויזיה", "לד ותקרה")[Ambience.mode]}", "האור בחדר. משתנה מיד") {
+                Ambience.choose((Ambience.mode + 1) % 3); if (Ambience.on && s.stage == Stage.ON && !s.paused) { Ambience.plays(); eyes.open() } else if (!Ambience.on) eyes.shut(); refill()
+            }
             entry("מקור מועדף: ${Prefs.rule(s.title).title}", if (s.series) "לכל הסדרה, מהפעם הבאה" else "מהפעם הבאה") { val r = SourceRule.entries; Door.forget(s.title); Prefs.put("rule.${s.title.key}", r[(Prefs.rule(s.title).ordinal + 1) % r.size].name); refill() }
             entry("מילוי המסך: ${if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) "כן" else "לא"}", "מעלים פסים שחורים וחותך מעט מהצדדים") { screen.resizeMode = if (screen.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM; refill() }
             entry("לעבור לבד לפרק הבא: ${if (Prefs.next) "כן" else "לא"}") { Prefs.put("autoNext", !Prefs.next); refill() }

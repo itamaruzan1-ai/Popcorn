@@ -93,11 +93,16 @@ private class Ceiling(private val heard: (JSONObject) -> Unit) {
     }
     private var ring = false
     /** The white one goes down and the colour comes up. */
-    fun enter(was: JSONObject, h: Hue) {
+    fun enter(was: JSONObject, h: Hue, ringToo: Boolean) {
         ring = was.optString("bg_power") == "on"
-        if (white(was)) { call("set_power", "off", "smooth", fade); ring = false }       // it may pull the ring with it
-        paint(h)
+        if (white(was)) {
+            call("set_power", "off", "smooth", fade); ring = false       // it may pull the ring with it
+            if (!ringToo) call("bg_set_power", if (was.optString("bg_power") == "on") "on" else "off", "smooth", 400)
+        }
+        if (ringToo) paint(h)
     }
+    /** Only the ring, as it was: the white one stays down. */
+    fun ringBack(was: JSONObject) { ringAsWas(was); ring = was.optString("bg_power") == "on" }
     fun paint(h: Hue) { if (!ring) { call("bg_set_power", "on", "smooth", fade); ring = true }; glide("bg_", 1, max(1, h.rgb), h.ring) }
     fun restore(was: JSONObject) {
         fun i(k: String, usual: Int) = was.optString(k).toIntOrNull() ?: usual
@@ -105,12 +110,20 @@ private class Ceiling(private val heard: (JSONObject) -> Unit) {
             if (was.optString("active_mode") == "1") { call("set_power", "on", "smooth", fade, 5); call("set_bright", i("nl_br", 50).coerceIn(1, 100), "smooth", fade) }
             else { call("set_power", "on", "smooth", fade, 1); glide("", 2, i("ct", 4000).coerceIn(1700, 6500), i("bright", 100).coerceIn(1, 100)) }
         }
+        ringAsWas(was)
+        plainly(was)
+    }
+    private fun ringAsWas(was: JSONObject) {
+        fun i(k: String, usual: Int) = was.optString(k).toIntOrNull() ?: usual
         if (was.optString("bg_power") != "on") { call("bg_set_power", "off", "smooth", fade) }
         else {
             call("bg_set_power", "on", "smooth", 400); val b = i("bg_bright", 50).coerceIn(1, 100)
             when (was.optString("bg_lmode")) { "2" -> glide("bg_", 2, i("bg_ct", 4000).coerceIn(1700, 6500), b); "3" -> glide("bg_", 1, rgb(i("bg_hue", 0), i("bg_sat", 0)), b); else -> glide("bg_", 1, i("bg_rgb", 0xFFFFFF).coerceIn(1, 0xFFFFFF), b) }
         }
-        // The same again in plain words, so that it also says so to whoever asks it.
+    }
+    /** The same again in plain words, so that it also says so to whoever asks it. */
+    private fun plainly(was: JSONObject) {
+        fun i(k: String, usual: Int) = was.optString(k).toIntOrNull() ?: usual
         Thread.sleep(fade + 200L)
         if (white(was) && was.optString("active_mode") != "1") { call("set_ct_abx", i("ct", 4000).coerceIn(1700, 6500), "sudden", 0); call("set_bright", i("bright", 100).coerceIn(1, 100), "sudden", 0) }
         if (was.optString("bg_power") == "on") {
@@ -162,10 +175,14 @@ object Ambience {
     val on get() = Prefs.flag("moodLight", false)
     val scene get() = Prefs.text("moodKind", "film") == "scene"
     private val soft get() = Prefs.flag("moodSoft", false)
+    /** The coloured ring of the ceiling goes along with the strip, if the owner wants it to. */
+    val ring get() = Prefs.flag("moodRing", false)
+    /** 0 nothing, 1 the strip of the TV, 2 the ceiling with it. */
+    val mode get() = if (!on) 0 else if (ring) 2 else 1
     val lamp get() = Prefs.text("moodLamp", "10.0.0.18"); val strip get() = Prefs.text("moodStrip", "")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private sealed class Want { object Film : Want(); object Pause : Want(); object Leave : Want(); data class Scene(val h: Hue) : Want(); object Try : Want() }
+    private sealed class Want { object Film : Want(); object Pause : Want(); object Leave : Want(); data class Scene(val h: Hue) : Want(); object Try : Want(); object Ring : Want() }
     private val wants = Channel<Want>(Channel.UNLIMITED)
     private val ceiling = Ceiling { lampSaid(it) }; private val band = Strip { stripSaid(it) }
     private var wasLamp: JSONObject? = null; private var wasStrip: JSONObject? = null
@@ -186,7 +203,7 @@ object Ambience {
             while (true) {
                 var w = wants.receive()
                 // Only the newest matters, unless the room was asked to go back on the way.
-                while (true) { val n = wants.tryReceive().getOrNull() ?: break; if (w == Want.Leave && n != Want.Leave) { runCatching { serve(w) } }; w = n }
+                while (true) { val n = wants.tryReceive().getOrNull() ?: break; if (w != n && (w == Want.Leave || w == Want.Ring || (w == Want.Film && n !is Want.Scene && n != Want.Leave) || (w == Want.Film && !inside && n != Want.Leave))) { runCatching { serve(w) } }; w = n }
                 runCatching { serve(w) }.onFailure { say("$w: $it") }
             }
         }
@@ -202,6 +219,12 @@ object Ambience {
     fun another() { if (free) { free = false; inside = false; Prefs.put("moodBefore", "") }; told = null }
     fun leaves() { if (told == null && !inside) return; told = null; wants.trySend(Want.Leave) }
     fun scene(h: Hue) { if (on && told == "plays") wants.trySend(Want.Scene(h)) }
+    /** Chosen while a film plays, and seen at once. */
+    fun choose(mode: Int) {
+        val was = this.mode; Prefs.put("moodLight", mode > 0); if (mode > 0) Prefs.put("moodRing", mode == 2)
+        if (mode == 0) leaves() else if (was > 0) ringChanged() else { free = false; told = null }
+    }
+    fun ringChanged() { wants.trySend(Want.Ring) }
     fun test() { wants.trySend(Want.Try) }
     /** From the scene back to one colour. */
     fun fixed() { if (told == "plays") { wants.trySend(Want.Scene(film)) } }
@@ -221,6 +244,7 @@ object Ambience {
                 paint(w.h, 1800)
             }
             Want.Leave -> leave()
+            Want.Ring -> if (inside && !free) wasLamp?.let { l -> ceiling.fade = 1200; val h = synchronized(mine) { mine.lastOrNull()?.second } ?: film; if (ring) ceiling.paint(h) else ceiling.ringBack(l) }
             Want.Try -> { free = false; find(true); if (!inside) { enter(); delay(4000); leave() } }
         }
     }
@@ -238,7 +262,7 @@ object Ambience {
         if (wasLamp == null && wasStrip == null) { if (!scannedLately) { find(true); wasLamp = runCatching { ceiling.read() }.getOrNull(); wasStrip = runCatching { band.read() }.getOrNull() }; if (wasLamp == null && wasStrip == null) return say("nobody answers") }
         lampOut = 0; stripOut = 0; keep(h); inside = true; shown = null; note(h); ceiling.fade = 2200
         coroutineScope {
-            wasLamp?.let { l -> async { runCatching { ceiling.enter(l, h) }.onFailure { say("ceiling: $it") } } }
+            wasLamp?.let { l -> async { runCatching { ceiling.enter(l, h, ring) }.onFailure { say("ceiling: $it") } } }
             wasStrip?.let { async { runCatching { band.paint(h) }.onFailure { say("strip: $it") } } }
         }
         say("in, ceiling ${wasLamp != null} strip ${wasStrip != null}")
@@ -248,7 +272,7 @@ object Ambience {
         note(h); if (keep) shown = h; ceiling.fade = fade
         coroutineScope {
             // One that is silent is left alone, and doesn't hold up the other.
-            if (wasLamp != null && lampOut < 2) async { runCatching { ceiling.paint(h) }.onSuccess { lampOut = 0 }.onFailure { lampOut++; say("ceiling: $it") } }
+            if (wasLamp != null && ring && lampOut < 2) async { runCatching { ceiling.paint(h) }.onSuccess { lampOut = 0 }.onFailure { lampOut++; say("ceiling: $it") } }
             if (wasStrip != null && stripOut < 2) async { runCatching { band.paint(h) }.onSuccess { stripOut = 0 }.onFailure { stripOut++; say("strip: $it") } }
         }
     }
@@ -274,6 +298,7 @@ object Ambience {
     private fun lampSaid(p: JSONObject) {
         if (!inside || free || wasLamp == null) return
         if (p.optString("main_power") == "on") return touched("white on")
+        if (!ring) return                 // the ring isn't ours now
         if (p.optString("bg_power") == "off" && !settling()) return touched("ring off")
         val ours = recent(); val was = wasLamp ?: return
         p.optString("bg_rgb").toIntOrNull()?.let { c ->

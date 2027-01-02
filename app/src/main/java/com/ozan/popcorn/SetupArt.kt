@@ -43,12 +43,12 @@ private fun art(c: Context, n: String): Bitmap? = runCatching { c.assets.open("r
 class RoomView(c: Context) : View(c) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG); private val box = RectF(); private val tv = RectF(); private val m = Matrix()
     private val add = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
-    private val white = art(c, "white"); private val colour = art(c, "glow")
+    private val white = art(c, "white"); private val strip = art(c, "strip"); private val above = art(c, "ring")
     /** What is chosen now. */
-    var on = false; var scene = false; var soft = false
+    var on = false; var scene = false; var soft = false; var ring = false
     private class Shot(val picture: Bitmap, val tint: Int, val light: Float)
     private var shots = emptyList<Shot>(); private val film = 0xFFFFB66E.toInt()
-    private var lamp = 1f; private var glow = 0f; private var tint = film; private var last = 0L; private val born = SystemClock.uptimeMillis()
+    private var lamp = 1f; private var glow = 0f; private var up = 0f; private var tint = film; private var last = 0L; private val born = SystemClock.uptimeMillis()
 
     /** Scenes out of films that stand on the home page. The light of each is worked out as it is in a film that plays. */
     fun films(scope: CoroutineScope, paths: List<String>) = scope.launch {
@@ -71,8 +71,9 @@ class RoomView(c: Context) : View(c) {
         val a = shots.getOrNull(n % max(1, shots.size)); val b = shots.getOrNull((n + 1) % max(1, shots.size))
         val want = if (scene && a != null && b != null) ColorUtils.blendARGB(a.tint, b.tint, k) else film; val light = if (scene && a != null && b != null) 0.62f + 0.38f * (a.light + (b.light - a.light) * k) else 0.8f
         lamp += ((if (on) 0f else 1f) - lamp) * step; glow += ((if (!on) 0f else light * (if (soft) 0.45f else 1f)) - glow) * step; tint = ColorUtils.blendARGB(tint, want, step)
+        up += ((if (ring) glow else 0f) - up) * step
         val w = width.toFloat(); val h = height.toFloat(); val long = max(w, h * 1600 / 512); val high = long * 512 / 1600; box.set((w - long) / 2, (h - high) / 2, (w + long) / 2, (h + high) / 2)
-        c.drawColor(Color.BLACK); lay(c, white, 0xFFFFFFFF.toInt(), 0.06f + 0.94f * lamp); lay(c, colour, tint, glow); lay(c, colour, ColorUtils.blendARGB(tint, Color.WHITE, 0.6f), glow * 0.16f)
+        c.drawColor(Color.BLACK); lay(c, white, 0xFFFFFFFF.toInt(), 0.06f + 0.94f * lamp); val pale = ColorUtils.blendARGB(tint, Color.WHITE, 0.6f); lay(c, strip, tint, glow); lay(c, strip, pale, glow * 0.16f); lay(c, above, tint, up); lay(c, above, pale, up * 0.16f)
         tv.set(box.left + long * 0.35478f, box.top + high * 0.17991f, box.left + long * 0.64522f, box.top + high * 0.69044f)
         c.save(); c.clipRect(tv); if (a != null) { picture(c, a.picture, 1f); if (b != null && k > 0) picture(c, b.picture, k) }; c.restore()
         if (isShown) postInvalidateOnAnimation()
