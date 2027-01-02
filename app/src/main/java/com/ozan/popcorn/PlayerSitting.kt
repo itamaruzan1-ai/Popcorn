@@ -972,11 +972,13 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private var undubbed: Source? = null
     /** The best dubbed file of exactly this film or episode. Only when its own name says so, and never for what was made in Hebrew. */
     val dubbed: Source? get() = if (original == "he") null else Addons.usable.filter { it.kind == AddonKind.telegram && it.address in checked }.map { it.address }.toSet().takeIf { it.isNotEmpty() }?.let { pick(Step(it, true), sure = true) }
-    fun playDubbed() { val s = dubbed ?: return; undubbed = source; chosenWords = false; own(null, false); take(s); way = "עובר לדיבוב עברי…"; ui.changed() }
+    fun playDubbed() { val s = dubbed ?: return; undubbed = source; chosenWords = false; own(null, false); take(s); settle(s); way = "עובר לדיבוב עברי…"; ui.changed() }
+    /** The language was chosen, and not only a file: that is known at once, also for the next time it is opened. */
+    private fun settle(s: Source) { liking?.cancel(); if (!s.facts.dub && Prefs.rule(title) == SourceRule.dub) { Prefs.put("rule.${title.key}", SourceRule.auto.name); Door.forget(title) }; Liked.learn(title, s) }
     fun playUndubbed() {
         val there = undubbed?.takeIf { u -> u.id !in failed && sources.any { it.id == u.id } }
         val s = there ?: Step.plan(Addons.usable.map { it.address to it.kind }, SourceRule.auto, Prefs.lead(israeli, series), Prefs.smart, null).firstNotNullOfOrNull { pick(it, dubs = false) } ?: return ui.say("לא נמצא מקור עם השמע המקורי")
-        take(s); way = "חוזר לשמע המקורי…"; ui.changed()
+        take(s); settle(s); way = "חוזר לשמע המקורי…"; ui.changed()
     }
 
     /** For the phone. */

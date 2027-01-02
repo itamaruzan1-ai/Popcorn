@@ -202,7 +202,7 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
     fun set(s: Scene?) { scene = s; shader = s?.let { BitmapShader(it.bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }; ink.shader = shader; invalidate() }
     fun name(b: Bitmap?) { logo = b; invalidate() }
     fun open(on: Boolean, now: Boolean = false) {
-        opening?.cancel(); val to = if (on) 1f else 0f
+        opening?.cancel(); val to = if (on) 1f else 0f; alive(on && !now)
         if (!on) film(false)
         if (now || open == to) { open = to; invalidate(); moved?.invoke(); return }
         opening = ValueAnimator.ofFloat(open, to).apply { duration = 300; interpolator = DecelerateInterpolator(1.7f); addUpdateListener { open = it.animatedValue as Float; invalidate(); moved?.invoke() }; start() }
@@ -264,6 +264,27 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
         r2.set(full - side, 0f, full, high); k.save(); k.clipRect(r2); r2.set(full - side, 0f, full, high + round); path.rewind(); path.addRoundRect(r2, floatArrayOf(0f, 0f, round, round, 0f, 0f, round * 2, round * 2), android.graphics.Path.Direction.CW); k.drawPath(path, plain); k.restore(); plain.shader = null
         digit.alpha = (255 * a).toInt(); k.drawText(s, full - side / 2 - wide / 2, high / 2 - (digit.descent() + digit.ascent()) / 2, digit)
     }
+    /** The icon of a sticker lives for a moment when its card opens: a heart beats, a flame flickers, a rocket lifts. Then it rests, so that nothing is drawn for nothing. */
+    private var living: ValueAnimator? = null; private var beat = -1f
+    private fun alive(on: Boolean) {
+        living?.cancel(); beat = -1f
+        if (!on || sticker == null) return
+        living = ValueAnimator.ofFloat(0f, 1f).apply { duration = 2600; startDelay = 260; interpolator = android.view.animation.LinearInterpolator(); addUpdateListener { beat = it.animatedValue as Float; invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { beat = -1f; invalidate() } }); start() }
+    }
+    private fun live(k: Canvas, name: String, cx: Float, cy: Float, side: Int) {
+        val t = beat; if (t < 0) return
+        val fade = (1 - t).coerceAtMost(0.5f) * 2; val turn = (t * Math.PI * 2).toFloat()
+        fun wave(times: Float) = kotlin.math.sin(turn * times)
+        when (name) {
+            "loved", "romance", "going" -> { val p = (t * 3) % 1; val s = 1 + 0.2f * fade * (if (p < 0.18f) kotlin.math.sin(p / 0.18f * Math.PI).toFloat() else if (p in 0.24f..0.42f) 0.7f * kotlin.math.sin((p - 0.24f) / 0.18f * Math.PI).toFloat() else 0f); k.scale(s, s, cx, cy) }
+            "rank", "fresh" -> { k.scale(1 + 0.05f * fade * wave(7f), 1 + 0.16f * fade * wave(5f), cx, cy + side / 2f); k.rotate(4 * fade * wave(3f), cx, cy + side / 2f) }
+            "scifi" -> k.translate(0f, -dp(3) * fade * (0.5f + 0.5f * wave(2f)))
+            "horror", "action" -> k.rotate(9 * fade * wave(9f), cx, cy)
+            "comedy", "short" -> k.rotate(14 * fade * wave(3f), cx, cy)
+            else -> { val s = 1 + 0.16f * fade * kotlin.math.abs(wave(1.5f)); k.scale(s, s, cx, cy) }
+        }
+    }
     private val path = android.graphics.Path()
     private fun tag(k: Canvas, x: Float, w: Float, h: Float) {
         val s = label ?: return; val tw = tag.measureText(s) + dp(18); val a = if (flat > 0) 255 else ((1 - open) * 255).toInt(); val c = x + w / 2; val y = h - dp(23)
@@ -278,7 +299,8 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
         if (tuck < 1) { k.save(); k.clipRect(x, foot - high, x + max(0f, wide - side - dp(10)), foot); mid.alpha = (a * max(0f, 1 - tuck * 1.6f)).toInt(); k.drawText(said, x + dp(10), foot - high / 2 - (mid.descent() + mid.ascent()) / 2, mid); k.restore() }
         // Without the plate, only a soft shadow, so that it is also seen on snow.
         if (tuck > 0) { plain.alpha = (a * tuck).toInt(); val g = Stickers.shadow(context, s, side); val d = (g.width - side) / 2f; k.drawBitmap(g, x + wide - side - dp(9) + (dp(9) - (high - side) / 2) * tuck - d, foot - high / 2 - side / 2 - d, plain) }
-        plain.alpha = a; k.drawBitmap(Stickers.picture(context, s, side), x + wide - side - dp(9) + (dp(9) - (high - side) / 2) * tuck, foot - high / 2 - side / 2, plain)
+        val ix = x + wide - side - dp(9) + (dp(9) - (high - side) / 2) * tuck; val iy = foot - high / 2 - side / 2
+        plain.alpha = a; k.save(); live(k, s.name, ix + side / 2f, iy + side / 2f, side); k.drawBitmap(Stickers.picture(context, s, side), ix, iy, plain); k.restore()
     }
 }
 

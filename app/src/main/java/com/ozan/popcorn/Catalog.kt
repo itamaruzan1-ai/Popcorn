@@ -19,6 +19,12 @@ object Catalog {
     lateinit var hubs: List<Hub>
     lateinit var israel: JSONObject
     private lateinit var genres: JSONObject
+    private lateinit var hand: JSONObject
+    /** Israeli shelves that were put together by hand, with what the film database says of each title. */
+    fun israeli(k: Kind, vararg ids: String): List<Rail> {
+        val all = hand.optJSONArray(k.tmdb)?.let { l -> (0 until l.length()).map { l.getJSONArray(it) }.associateBy { it.getString(0) } } ?: return emptyList()
+        return ids.mapNotNull { id -> all[id]?.let { r -> Rail("il-$id", r.getString(1), r.getJSONArray(2).objects().mapNotNull { Title.of(it, k) }) }?.takeIf { it.items.size >= 4 } }
+    }
     /** The shelves that only this genre has: a name, and what stands there. */
     fun own(f: Filter, k: Kind): List<Pair<String, String>> = genres.optJSONObject(f.name)?.optJSONArray(k.id)?.let { l -> (0 until l.length()).map { l.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } } ?: emptyList()
 
@@ -46,7 +52,7 @@ object Catalog {
                         b.optBoolean("colored"), shelves(b.optJSONArray("shelves")))
                 } ?: emptyList(), shelves(h.optJSONArray("movies")), shelves(h.optJSONArray("series")))
         }
-        israel = JSONObject(read("israel.json")); genres = JSONObject(read("genres.json"))
+        israel = JSONObject(read("israel.json")); genres = JSONObject(read("genres.json")); hand = JSONObject(read("israel-shelves.json"))
     }
 
     fun hub(id: String) = hubs.first { it.id == id }

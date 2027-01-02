@@ -58,7 +58,7 @@ object Door {
     fun forget(t: Title) = Prefs.put(mark(t), false)
     fun came(t: Title, dubbed: Boolean?) {
         if (dubbed == null) return
-        if (dubbed) { if (Prefs.rule(t) == SourceRule.auto) { Prefs.put("rule.${t.key}", SourceRule.dub.name); Prefs.put(mark(t), true) } }
+        if (dubbed) { if (Prefs.rule(t) == SourceRule.auto && Liked.mark(t)?.dub != false) { Prefs.put("rule.${t.key}", SourceRule.dub.name); Prefs.put(mark(t), true) } }
         else if (Prefs.flag(mark(t), false)) { Prefs.put("rule.${t.key}", SourceRule.auto.name); forget(t) }
     }
 }

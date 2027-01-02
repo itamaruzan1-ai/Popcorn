@@ -7,8 +7,8 @@ import kotlin.math.min
 
 /** What Israel watches. The movie database is worldwide and doesn't know, so lists of our own and local sites are added. */
 object Israel {
-    private val marks = Regex("[\"'׳״.,:!?–-]")
-    fun key(s: String) = s.replace(marks, "").trim().split(Regex("\\s+")).joinToString(" ")
+    private val marks = Regex("[\"'׳״.,:!?]"); private val dashes = Regex("[–—-]")
+    fun key(s: String) = s.replace(marks, "").replace(dashes, " ").trim().split(Regex("\\s+")).joinToString(" ")
     private fun names(t: Title) = listOf(key(t.name), key(t.original))
     private val year get() = LocalDate.now().year
     private val ids = mapOf("הבריחה" to 336913, "גולסטאר" to 64064)
@@ -93,26 +93,55 @@ object Israel {
     suspend fun titles(k: Kind): List<Title> = pool(k).met
 
     /** The Israeli page: channels, years, nostalgia. */
-    suspend fun rails(k: Kind): List<Rail> = Kept.of("israel3-${k.id}", 20.0) {
+    suspend fun rails(k: Kind): List<Rail> = Kept.of("israel4-${k.id}", 20.0) {
         val p = pool(k)
         val out = arrayListOf(Rail("il-top", if (k.movies) "הסרטים שכולם מדברים עליהם" else "הסדרות שכולם מדברים עליהן", p.met.take(20)))
-        if (!k.movies) out += channels(p)
         // The lemon popsicles by themselves, from the first to the last; they don't stand on another shelf too.
         val lemon = if (k.movies) Tmdb.get("/collection/167552?language=he-IL")?.optJSONArray("parts")?.objects()?.mapNotNull { Title.of(it, k) }?.sortedBy { it.date ?: "9999" } ?: emptyList() else emptyList()
         if (lemon.size >= 4) out[0] = out[0].copy(items = p.met.filter { t -> lemon.none { it.key == t.key } }.take(20))
+        val years = ArrayList<Rail>()
         for (y in year downTo if (k.movies) 2020 else year - 2) {
-            val big = ofYear(k, y)
-            if (big.isEmpty()) continue
-            val found = big.keys.toList().pmap { n -> find(n, k) { if (k.movies) abs((it.year ?: y) - y) <= 1 else (it.year ?: y) <= y } }.filterNotNull().distinctBy { it.key }
-                .sortedByDescending { t -> names(t).mapNotNull { big[it] }.maxOrNull() ?: 0.0 }
-            if (found.size >= 3) out += Rail("il$y", "${if (k.movies) "הסרטים הפופולריים" else "הסדרות הפופולריות"} של $y", found)
+            // What was put together by hand for a year leads it.
+            val hand = Catalog.israeli(k, "y$y").firstOrNull()?.items ?: emptyList(); val big = ofYear(k, y)
+            if (big.isEmpty() && hand.isEmpty()) continue
+            val found = hand + big.keys.toList().pmap { n -> find(n, k) { if (k.movies) abs((it.year ?: y) - y) <= 1 else (it.year ?: y) <= y } }.filterNotNull().distinctBy { it.key }
+                .filter { t -> hand.none { it.key == t.key } }.sortedByDescending { t -> names(t).mapNotNull { big[it] }.maxOrNull() ?: 0.0 }
+            if (found.size >= 3) years += Rail("il$y", "${if (k.movies) "הסרטים הפופולריים" else "הסדרות הפופולריות"} של $y", found)
         }
-        val old = Catalog.israel.getJSONObject("nostalgia").getJSONArray(k.id).strings().pmap { n -> find(n, k) { (it.year ?: 9999) <= 2008 } }.filterNotNull().distinctBy { it.key }.filter { o -> lemon.none { it.key == o.key } }
-        if (lemon.size >= 4) out += Rail("il-eskimo", "אסקימו לימון", lemon, ESKIMO)
+        fun own(vararg ids: String) = Catalog.israeli(k, *ids)
+        val close = if (k.movies) own("family", "laughs") else own("kids", "tele")
+        val old = Catalog.israel.getJSONObject("nostalgia").getJSONArray(k.id).strings().pmap { n -> find(n, k) { (it.year ?: 9999) <= 2008 } }.filterNotNull().distinctBy { it.key }
+            .filter { o -> lemon.none { it.key == o.key } && (k.movies || close.none { r -> r.items.any { it.key == o.key } }) }
+        if (k.movies) {
+            val now = cinema(); if (now.size >= 4) out += Rail("il-cinema", "חזקים בקולנוע", now)
+            out += years.take(2); out += own("laughs"); out += years.drop(2).take(2); out += own("war"); out += years.drop(4); out += own("prize")
+            if (lemon.size >= 4) out += Rail("il-eskimo", "אסקימו לימון", lemon, ESKIMO)
+            out += own("family")
+        } else {
+            val nets = channels(p)
+            out += own("kids", "crime"); out += nets.take(1); out += years.take(1); out += own("laugh", "drama"); out += nets.drop(1).take(1); out += own("teens", "army"); out += years.drop(1).take(1)
+            out += nets.drop(2); out += own("real", "tele"); out += years.drop(2); out += own("doc")
+        }
         if (old.size >= 4) out += Rail("il-nostalgia", "נוסטלגיה", old)
         val classics = p.met.filter { familiar(it) != null && (it.year ?: year) <= year - 6 && (old + lemon).none { o -> o.key == it.key } }.sortedByDescending { familiar(it) }
         if (classics.size >= 4) out += Rail("il-classics", "קלאסיקות שכולם מכירים", classics.take(20))
         out
+    }
+
+    /** What is on in the cinemas now, and after it the great successes of the last two years. */
+    private suspend fun cinema(): List<Title> {
+        val today = LocalDate.now(); val lately = today.minusDays(700).toString()
+        val on = page("https://www.seret.co.il/movies/index.asp?catCase=2")?.let { h -> plain(h).split("\n").map(::key).filter { it.length in 2..44 }.toSet() } ?: emptySet()
+        val looked = page("https://www.seret.co.il/movies/index.asp?catCase=19")?.let { h -> plain(h).split("\n").map(::key).filter { it.length in 2..44 }.distinct() } ?: emptyList()
+        val fresh = Tmdb.two(Kind.MOVIE, "with_origin_country=IL&with_original_language=he&with_runtime.gte=60&without_genres=99&sort_by=popularity.desc&primary_release_date.gte=${today.minusDays(330)}&primary_release_date.lte=$today")
+        val known = Catalog.israeli(Kind.MOVIE, "cinema").flatMap { it.items }
+        fun worth(t: Title): Double {
+            val mine = names(t); var w = if (mine.any { it in on }) 6.0 else 0.0
+            if (mine.any { it in looked }) w += 2.5
+            known.indexOfFirst { it.key == t.key }.let { if (it >= 0) w += 4 - 0.15 * it }
+            return w
+        }
+        return (known + fresh).distinctBy { it.key }.filter { (it.date ?: "") in lately..today.toString() }.map { it to worth(it) }.filter { it.second >= 2 }.sortedByDescending { it.second }.map { it.first }.take(20)
     }
 
     private suspend fun channels(p: Pool): List<Rail> {
