@@ -137,6 +137,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             Part.HOME -> {
                 flag("טריילר שמתנגן לבד", "כשנשארים רגע על סרט", "teasers", true)
                 flag("קול בטריילר", null, "teaserSound", true)
+                pick("סדר הז׳אנרים", "במסך הבית: לחיצה ארוכה על ז׳אנר, ואז ימינה ושמאלה. כאן חוזרים לסדר הרגיל", { if (Prefs.text("genreOrder", "").isEmpty()) "רגיל" else "שלי" }) { Filter.order = Filter.entries.toList() }
                 flag("המשך צפייה במסך הראשי של הסטרימר", "שורה של פופקורן מחוץ לאפליקציה", "homeShelf", true) { HomeRow.soon(0) }
             }
             Part.PLAYER -> {

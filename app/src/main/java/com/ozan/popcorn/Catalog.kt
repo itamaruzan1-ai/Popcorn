@@ -91,6 +91,13 @@ enum class Filter(val icon: Int, val title: String) {
     crime(R.drawable.ic_crime, "פשע"), romance(R.drawable.ic_romance, "רומנטי"), scifi(R.drawable.ic_scifi, "מדע בדיוני"), animation(R.drawable.ic_animation, "מצוירים"), anime(R.drawable.ic_anime, "אנימה"), family(R.drawable.ic_family, "משפחה"),
     drama(R.drawable.ic_drama, "דרמה"), adventure(R.drawable.ic_adventure, "הרפתקאות"), war(R.drawable.ic_war, "מלחמה"), documentary(R.drawable.ic_documentary, "דוקו"), fresh(R.drawable.ic_fresh, "חדשים"), classic(R.drawable.ic_classic, "קלאסיקות"), short(R.drawable.ic_short, "קצרים");
 
+    companion object {
+        /** In the order the owner gave them. What is new since then stands at the end. */
+        var order: List<Filter>
+            get() { val said = Prefs.text("genreOrder", "").split(",").mapNotNull { n -> entries.firstOrNull { it.name == n } }; return said + entries.filter { it !in said } }
+            set(l) = Prefs.put("genreOrder", if (l == entries.toList()) "" else l.joinToString(",") { it.name })
+    }
+
     /** The color over its picture. */
     val tint get() = android.graphics.Color.HSVToColor(floatArrayOf((ordinal * 137.5f + 255f) % 360f, 0.62f, 0.34f))
 

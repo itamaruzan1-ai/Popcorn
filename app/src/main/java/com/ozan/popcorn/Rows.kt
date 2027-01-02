@@ -38,7 +38,7 @@ sealed interface Item {
     /** A wide picture: `big` has the logo on it, the small one its name under it. */
     data class Wide(val title: Title, val line: String, val big: Boolean = false) : Item { override val id get() = title.key }
     /** A category with a picture out of it. */
-    data class Cover(override val id: String, val text: String, val icon: Int, val tint: Int, val picture: String?) : Item
+    data class Cover(override val id: String, val text: String, val icon: Int, val tint: Int, val picture: String?, val moving: Boolean = false) : Item
     data class Part(val episode: Episode, val last: Boolean, val seen: Boolean) : Item { override val id get() = "${episode.season}:${episode.number}" }
 }
 
@@ -197,7 +197,7 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
     /** Looks again at what was marked meanwhile. */
     fun refresh() = submit(items.map { if (it is Item.Poster) it.copy(seen = it.title.kind.movies && Store.isSeen(it.title)) else it })
     fun reset(new: List<Item>) { items = new; notifyDataSetChanged() }
-    fun submit(new: List<Item>) { val d = DiffUtil.calculateDiff(Diff(items, new) { it.id }, false); items = new; d.dispatchUpdatesTo(this) }
+    fun submit(new: List<Item>) { val d = DiffUtil.calculateDiff(Diff(items, new) { it.id }, new.firstOrNull() is Item.Cover); items = new; d.dispatchUpdatesTo(this) }
 
     override fun getItemCount() = items.size
     override fun getItemViewType(p: Int) = when (val i = items[p]) { is Item.Poster -> if (i.ranked) 1 else if (i.named) 9 else 0; is Item.Tile -> if (i.square) 3 else 2; is Item.Chip -> 4; is Item.Part -> 5; is Item.Wide -> if (i.big) 7 else 6; is Item.Cover -> 8; is Item.Card -> if (i.flat) 11 else 10 }
@@ -413,8 +413,8 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
             wire(itemView, 1.07f)
         }
         fun bind(i: Item.Cover) {
-            itemView.background = itemView.context.plate(); itemView.contentDescription = i.text
-            name.text = i.text; name.icon(i.icon)
+            itemView.background = if (i.moving) rounded(Color.parseColor("#F6C244"), itemView.dp(12).toFloat()) else itemView.context.plate(); itemView.contentDescription = i.text
+            name.text = i.text; name.setTextColor(if (i.moving) Color.BLACK else Color.WHITE); name.icon(i.icon)
         }
     }
 

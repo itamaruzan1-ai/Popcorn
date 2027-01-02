@@ -33,7 +33,7 @@ object Trailers {
     /** What was found stays for some days: the search is what takes longest. */
     private val times = java.util.concurrent.ConcurrentHashMap<String, Long>(); private var file: java.io.File? = null
     fun init(c: android.content.Context) {
-        val f = java.io.File(c.cacheDir, "trailers.json"); file = f; val now = System.currentTimeMillis()
+        val f = java.io.File(c.cacheDir, "trailers2.json"); file = f; val now = System.currentTimeMillis()
         runCatching { JSONObject(f.readText()).let { j -> j.keys().forEach { k -> val o = j.getJSONObject(k); val at = o.getLong("t")
             if (now - at < 5 * 86_400_000L) { times[k] = at; kept[k] = o.getJSONArray("c").objects().map { Clip(it.getString("k"), it.optBoolean("h")) } } } } }
     }
@@ -49,15 +49,22 @@ object Trailers {
         kept[t.key]?.let { return it }
         val known = known(d)
         val searched = if (t.israeli) emptyList() else search(t, d)
-        val out = (known.filter { it.hebrew } + searched + known.filter { !it.hebrew }.take(3)).distinctBy { it.key }
+        val out = (known.filter { it.hebrew } + searched + known.filter { !it.hebrew }.take(3)).distinctBy { it.key }.toMutableList()
+        // The film database seldom says that a clip is translated, but its own name on YouTube does.
+        for (i in 0 until minOf(2, out.size)) if (!out[i].hebrew && (t.israeli || translatedAlready(called(out[i].key)))) out[i] = Clip(out[i].key, true)
         if (out.isNotEmpty()) { kept[t.key] = out; if (searched.isNotEmpty() || t.israeli) { times[t.key] = System.currentTimeMillis(); save() } }
         return out
     }
 
+    /** What the clip is called on YouTube itself. */
+    private suspend fun called(key: String): String = Net.text("https://www.youtube.com/oembed?format=json&url=" + URLEncoder.encode("https://www.youtube.com/watch?v=$key", "UTF-8"))?.let { runCatching { JSONObject(it).optString("title") }.getOrNull() } ?: ""
+    /** A Hebrew name with "טריילר" in it, or one that says it is translated: the words are in the picture already. */
+    private fun translatedAlready(name: String) = hebrew.containsMatchIn(name) && (trailer.containsMatchIn(name) || translated.containsMatchIn(name))
+
     fun known(d: JSONObject?): List<Clip> {
         fun score(v: JSONObject) = (if (v.optString("iso_639_1") == "he") 100 else 0) + (when (v.optString("type")) { "Trailer" -> 40; "Teaser" -> 20; else -> 0 }) + if (v.optBoolean("official")) 5 else 0
         return d?.optJSONObject("videos")?.optJSONArray("results")?.objects()?.filter { it.optString("site") == "YouTube" && score(it) >= 20 }
-            ?.sortedByDescending(::score)?.mapNotNull { v -> v.text("key")?.let { Clip(it, v.optString("iso_639_1") == "he") } } ?: emptyList()
+            ?.sortedByDescending(::score)?.mapNotNull { v -> v.text("key")?.let { Clip(it, v.optString("iso_639_1") == "he" || translatedAlready(v.optString("name"))) } } ?: emptyList()
     }
 
     private suspend fun search(t: Title, d: JSONObject?): List<Clip> {
@@ -172,7 +179,11 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
             override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { if ("ermissions" !in m.message() && "ecognized" !in m.message()) android.util.Log.i("Popcorn", "trailer: " + m.message().take(400)); return true }
             override fun getDefaultVideoPoster(): android.graphics.Bitmap = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
         }; w.isFocusable = false; w.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: WebView, url: String?) { v.evaluateJavascript(TRAILER_EYES, null) } }
+        w.webViewClient = object : android.webkit.WebViewClient() { 
+            override fun onPageCommitVisible(v: WebView, url: String?) = eyes(v)
+            override fun onPageFinished(v: WebView, url: String?) = eyes(v)
+            private fun eyes(v: WebView) { v.evaluateJavascript("window.words=${if (clips[at].hebrew) 0 else 1}", null); v.evaluateJavascript(TRAILER_EYES, null) }
+        }
         w.addJavascriptInterface(Ears(), "app");
         // Always on the screen: a page that isn't seen doesn't start a video by itself. Until it plays a dark sheet lies over it.
         view.addView(w, 0, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -208,10 +219,23 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
 }
 
 /** The page is YouTube's own. Only its video is asked how it goes. */
-const val TRAILER_EYES = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0;function V(){return document.querySelector('video')}
+const val TRAILER_EYES = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0,told=0;function V(){return document.querySelector('video')}
+var st=document.createElement('style');st.textContent='[data-pop]{opacity:0!important}.ytp-caption-segment{background:transparent!important;color:#fff!important;font-family:Arial,"Noto Sans Hebrew",sans-serif!important;font-weight:700!important;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 3px #000,1px 0 2px #000,-1px 0 2px #000!important}';(document.head||document.documentElement).appendChild(st);
+function cap(y){return /caption/.test((y.className&&y.className.baseVal===undefined?y.className:'')+' '+(y.id||''))}
+function veil(y){if(/^(STYLE|SCRIPT|LINK)$/.test(y.tagName)||/(^| )(video-ads|ytp-ad)/.test(y.getAttribute('class')||''))return;if(window.words&&cap(y)){y.removeAttribute('data-pop');return}
+if(window.words&&y.querySelector('.caption-window,.ytp-caption-window-container')){y.removeAttribute('data-pop');for(var i=0;i<y.children.length;i++)veil(y.children[i]);return}
+if(!y.hasAttribute('data-pop'))y.setAttribute('data-pop','')}
+function bare(){var v=V();if(!v)return;for(var x=v;x&&x.parentElement&&x!==document.body;x=x.parentElement){var c=x.parentElement.children;for(var i=0;i<c.length;i++)if(c[i]!==x)veil(c[i])}}
+var due=0;new MutationObserver(function(){if(due)return;due=1;requestAnimationFrame(function(){due=0;bare()})}).observe(document.documentElement,{childList:true,subtree:true});bare();
+function talk(){var p=document.getElementById('movie_player');if(!p||!p.getOption)return;try{
+if(!window.words){if(p.unloadModule)p.unloadModule('captions');told++;return}
+if(p.loadModule)p.loadModule('captions');var l=p.getOption('captions','tracklist')||[];if(!l.length){told++;return}
+var he=/^(he|iw)/,t=l.filter(function(x){return he.test(x.languageCode)})[0];
+if(!t){t=l.filter(function(x){return /^en/.test(x.languageCode)})[0]||l[0];var g=(p.getOption('captions','translationLanguages')||[]).filter(function(x){return he.test(x.languageCode)})[0]||{languageCode:'iw',languageName:'Hebrew'};t=Object.assign({},t,{translationLanguage:g})}
+p.setOption('captions','track',t);p.setOption('captions','fontSize',2);told=99;console.log('state-words '+t.languageCode)}catch(x){told++}}
 window.toggle=function(){var v=V();if(v){v.paused?v.play():v.pause()}};window.jump=function(s){var v=V();if(v)v.currentTime=Math.max(0,v.currentTime+s)};
 window.still=function(){window.hush=1;var v=V();if(v)v.pause()};
-window.other=function(k){var p=document.getElementById('movie_player');if(!p||!p.loadVideoById)return 0;last=-9;n=0;window.hush=0;p.loadVideoById(k);return 1};
+window.other=function(k){var p=document.getElementById('movie_player');if(!p||!p.loadVideoById)return 0;last=-9;n=0;told=0;window.hush=0;p.loadVideoById(k);return 1};
 setInterval(function(){var e=document.querySelector('.ytp-error');if(e&&e.offsetHeight>0){if(last!=-5){last=-5;console.log('refused: '+e.innerText);app.bad()}return}
-var v=V();if(!v)return;if(window.hush){if(!v.paused)v.pause();last=-9;n=0;return}if(window.quiet)v.muted=true;n++;if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
+var v=V();if(!v)return;if(window.hush){if(!v.paused)v.pause();last=-9;n=0;return}if(window.quiet)v.muted=true;n++;bare();if(!v.paused&&v.currentTime>0&&told<12)talk();if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
 var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""

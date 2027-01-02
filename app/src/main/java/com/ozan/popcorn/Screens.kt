@@ -191,7 +191,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
         if (mine.isNotEmpty()) rows += Row.Shelf("mine", "הרשימה שלי", mine.map { Item.Card(it.copy(place = null)) })
         val stars = Store.starred().filter { it.kind == kind }
         if (stars.isNotEmpty()) rows += Row.Shelf("stars", "מועדפים", stars.map { Item.Card(it.copy(place = null)) })
-        rows += Row.Shelf("filters", "לפי ז׳אנר", Filter.entries.map { Item.Cover("filter:${it.name}", it.title, it.icon, it.tint, covers[kind]?.get(it.name)) })
+        rows += Row.Shelf("filters", "לפי ז׳אנר", Filter.order.map { Item.Cover("filter:${it.name}", it.title, it.icon, it.tint, covers[kind]?.get(it.name), it == moving) })
         val rest = rails.drop(1).map { it.row() }
         rows += rest.take(6)
         val seen = Store.allSeen().filter { it.kind == kind }.take(20)
@@ -200,8 +200,21 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
         adapter.submit(rows)
     }
 
-    override fun hold(item: Item) { item.title()?.let(::quickPlay) ?: click(item) }
+    /** The genre that is being carried to another place. */
+    private var moving: Filter? = null
+    private fun drop() { if (moving == null) return; moving = null; build() }
+    override fun arrow(key: Int): Boolean {
+        val f = moving ?: return false; val l = Filter.order.toMutableList(); val at = l.indexOf(f); val to = at + if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT) 1 else -1
+        if (to in l.indices) { l.removeAt(at); l.add(to, f); Filter.order = l; build(); adapter.place("filters", to) }
+        return true
+    }
+    override fun focus(item: Item) { if (moving != null && !item.id.startsWith("filter:")) drop() }
+    override fun hold(item: Item) {
+        if (item.id.startsWith("filter:")) { moving = Filter.valueOf(item.id.drop(7)); build(); android.widget.Toast.makeText(a, "מזיזים עם ימינה ושמאלה. OK מניח במקום", android.widget.Toast.LENGTH_LONG).show(); return }
+        item.title()?.let(::quickPlay) ?: click(item)
+    }
     override fun click(item: Item) {
+        if (moving != null) return drop()
         when {
             item.title() != null -> title(item.title()!!)
             item.id.startsWith("hub:") -> a.openHub(Catalog.hub(item.id.drop(4)), kind)
@@ -211,6 +224,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
         }
     }
     override fun back(): Boolean {
+        if (moving != null) { drop(); return true }
         if (grid.hasFocus() && grid.selectedPosition > 0) { grid.selectedPosition = 0; grid.post { board.take() }; return true }
         return false
     }
