@@ -621,7 +621,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             .setState(st, (s.time * 1000).toLong(), if (st == PlaybackState.STATE_PLAYING) 1f else 0f, SystemClock.elapsedRealtime()).build())
     }
 
-    override fun json(source: Boolean): JSONObject = sitting!!.json(source)
+    override fun json(source: Boolean): JSONObject = sitting!!.json(source).put("light", Ambience.mode).apply { if (Ambience.on) Ambience.glow?.let { put("hue", it and 0xFFFFFF) } }
     /** Three buttons need the room of a large name. */
     private var low: Int
         get() = ways.visibility
@@ -632,6 +632,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val sound = getSystemService(android.media.AudioManager::class.java); fun loud(d: Int) = sound.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, d, android.media.AudioManager.FLAG_SHOW_UI)
         // "at:1234.5": the bar on the phone was pulled there.
         if (what.startsWith("at:")) { what.drop(3).toDoubleOrNull()?.let { s.seek(it.coerceIn(0.0, maxOf(0.0, s.length - 2))) }; return }
+        // "light:1": nothing, the TV alone, or the ceiling too.
+        if (what.startsWith("light:")) { what.drop(6).toIntOrNull()?.takeIf { it in 0..2 }?.let(::ambience); return }
         when (what) {
             "play" -> s.player.play(); "pause" -> s.player.pause()
             "back" -> s.seek(s.time - 10); "forward" -> s.seek(s.time + 10)
