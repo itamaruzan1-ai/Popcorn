@@ -188,9 +188,10 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
     private fun lay(s: String, w: Float) = StaticLayout.Builder.obtain(s, 0, s.length, big, w.toInt()).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false)
 
     fun bind(t: Title, label: String?, place: Int?, share: Float, seen: Boolean) {
-        name = sided(t.name); this.label = label; this.place = place; this.share = share; this.seen = seen; wide = t.backdrop != null
+        // A number at the end belongs to the word before it. And the direction is that of the whole name, or on a line of its own it jumps to the wrong side.
+        name = t.name.trim().replace(Regex("\\s+(\\d{1,4}[!?.]?)$"), "\u00A0$1"); val way = if (Words.rightToLeft(name)) android.text.TextDirectionHeuristics.RTL else android.text.TextDirectionHeuristics.LTR; this.label = label; this.place = place; this.share = share; this.seen = seen; wide = t.backdrop != null
         sticker = Stickers.of(t, share > 0).firstOrNull()
-        shutName = lay(name, shut * 0.84f).setAlignment(Layout.Alignment.ALIGN_CENTER).build(); openName = lay(name, full * 0.5f).setTextDirection(android.text.TextDirectionHeuristics.RTL).build()
+        shutName = lay(name, shut * 0.84f).setAlignment(Layout.Alignment.ALIGN_CENTER).setTextDirection(way).build(); openName = lay(name, full * 0.5f).setTextDirection(way).setAlignment(if (way === android.text.TextDirectionHeuristics.RTL) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE).build()
         set(null); logo = null; still = 1f; fading?.cancel(); tuck = 0f; tucking?.cancel(); invalidate()
     }
     fun retell(t: Title) { sticker = Stickers.of(t, share > 0).firstOrNull(); invalidate() }
@@ -309,12 +310,13 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
     init { visibility = View.INVISIBLE; roundCorners(dp(8)); setBackgroundColor(Color.BLACK); layoutDirection = View.LAYOUT_DIRECTION_LTR }
 
     /** After a moment of standing on it. `place`: where in this page, asked only then, when everything has come to rest. */
-    fun want(t: Title, wait: Long = 450, place: () -> RectF?, say: (Boolean) -> Unit) {
+    fun want(t: Title, wait: Long = 1500, place: () -> RectF?, say: (Boolean) -> Unit) {
         stop(); if (!Prefs.flag("teasers", true) || walled >= 2) return
         job = scope.launch {
-            delay(wait)
-            asked = android.os.SystemClock.uptimeMillis()
+            // It is looked for while the picture is still being looked at, so that the wait is only the wait.
+            val from = android.os.SystemClock.uptimeMillis(); asked = from; delay(400)
             val found = Trailers.known(t) ?: withContext(Dispatchers.IO) { runCatching { Trailers.of(t, Said.details(t)) }.getOrDefault(emptyList()) }; if (found.isEmpty()) return@launch
+            delay(max(0L, wait - (android.os.SystemClock.uptimeMillis() - from)))
             var r = place(); var tries = 0; while (r == null && tries++ < 6) { delay(120); r = place() }; if (r == null) return@launch
             clips = found; at = 0; plays = say
             (layoutParams as LayoutParams).let { it.gravity = Gravity.TOP or Gravity.LEFT; it.width = r.width().toInt(); it.height = r.height().toInt(); it.leftMargin = r.left.toInt(); it.topMargin = r.top.toInt(); layoutParams = it }

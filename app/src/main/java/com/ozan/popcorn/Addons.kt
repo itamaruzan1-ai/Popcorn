@@ -124,7 +124,7 @@ data class Source(
 object Prefs {
     private lateinit var d: SharedPreferences
     private lateinit var own: File
-    fun init(c: Context) { d = c.getSharedPreferences("player", Context.MODE_PRIVATE); own = File(c.noBackupFilesDir, "words-mine.font") }
+    fun init(c: Context) { d = c.getSharedPreferences("player", Context.MODE_PRIVATE); own = File(c.noBackupFilesDir, "words-mine.font"); if (flag("moodHeavy", false)) { put("moodHeavy", false); put("moodKind", "scene") } }
 
     /** A font the owner chose on the phone. It is his, and stays here. */
     val mine: File? get() = own.takeIf { it.exists() }

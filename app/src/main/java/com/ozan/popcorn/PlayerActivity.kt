@@ -49,8 +49,15 @@ fun clock(t: Double): String { val s = max(0, t.toInt()); return if (s >= 3600) 
 class WordsView(c: Context) : TextView(c) {
     init {
         face(); gravity = Gravity.CENTER; textAlignment = TEXT_ALIGNMENT_CENTER; textDirection = TEXT_DIRECTION_FIRST_STRONG
-        setTextColor(Color.WHITE); setLineSpacing(0f, 1.08f); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
+        setTextColor(Color.WHITE); setPadding(dp(6), dp(4), dp(6), dp(4)); isFocusable = false
+        // A comma or a digit from another font would push its line away from the other one.
+        isFallbackLineSpacing = false; includeFontPadding = false; spaced = true; even()
     }
+    private var spaced = false
+    /** The same distance between two lines in every font, whatever room the font itself asks for. */
+    private fun even() { if (spaced) { val f = paint.fontMetrics; setLineSpacing(textSize * 1.2f - (f.descent - f.ascent), 1f) } }
+    override fun setTextSize(unit: Int, size: Float) { super.setTextSize(unit, size); even() }
+    override fun setTypeface(tf: android.graphics.Typeface?) { super.setTypeface(tf); even() }
     /** The usual one has the shape and the widths of Arial, bold, as on the phone. */
     fun face() { typeface = when (Prefs.face) { "rubik" -> ResourcesCompat.getFont(context, R.font.rubik_medium); "heebo" -> ResourcesCompat.getFont(context, R.font.heebo_medium); "system" -> android.graphics.Typeface.DEFAULT; "arial" -> ResourcesCompat.getFont(context, R.font.liberation_bold); "mine" -> mine(); else -> ResourcesCompat.getFont(context, R.font.words_clean) } }
     /** What is missing in it, often digits and English, comes from ours, or from the system on an older one. */
@@ -117,7 +124,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var scene: FrameLayout
     private lateinit var cells: List<ImageView>; private lateinit var strip: FrameLayout; private lateinit var veil: View
     private lateinit var glimpse: Glimpse
-    private val eyes by lazy { Eyes(this, scope, { screen.videoSurfaceView as? android.view.SurfaceView }, { sitting?.player }) }
+    private val eyes by lazy { Eyes(scope, { sitting }, glimpse) }
     private var lit: Pair<Int, Int>? = null
     private val calm = Runnable { if (sitting?.paused == true && goal == null) { eyes.shut(); Ambience.paused() } }
     private lateinit var ways: LinearLayout
@@ -256,8 +263,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         cells = List(5) { ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(0xFF1B1B1F.toInt()); roundCorners(dp(6)) } }
         strip = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; clipChildren = false; cells.forEachIndexed { n, v -> addView(v, FrameLayout.LayoutParams(dp(CELL), dp(126), Gravity.CENTER_HORIZONTAL).apply { }); v.translationX = (n - 2) * dp(CELL + 6).toFloat() } }
         scene = FrameLayout(this).apply {
-            visibility = View.GONE; clipChildren = false; addView(strip, FrameLayout.LayoutParams(MATCH, dp(126)))
-            addView(View(context).apply { background = rounded(Color.TRANSPARENT, dp(9).toFloat(), dp(3), Color.WHITE) }, FrameLayout.LayoutParams(dp(CELL + 8), dp(134), Gravity.CENTER_HORIZONTAL).apply { topMargin = -dp(4) })
+            visibility = View.GONE; clipChildren = false; addView(strip, FrameLayout.LayoutParams(MATCH, dp(126)).apply { topMargin = dp(4) })
+            addView(View(context).apply { background = rounded(Color.TRANSPARENT, dp(9).toFloat(), dp(3), Color.WHITE) }, FrameLayout.LayoutParams(dp(CELL + 8), dp(134), Gravity.CENTER_HORIZONTAL))
         }
         root.addView(scene, FrameLayout.LayoutParams(MATCH, dp(134), Gravity.TOP))
         higher = WordsView(this); root.addView(higher, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply { setMargins(dp(60), dp(26), dp(60), 0) })
@@ -346,7 +353,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             }
             return
         }
-        bar.getLocationInWindow(spot); scene.translationY = (spot[1] - dp(150)).toFloat()
+        bar.getLocationInWindow(spot); scene.translationY = (spot[1] - dp(154)).toFloat()
         val now = (g / 10).toInt()
         if (now != slot) {
             val by = now - slot; val first = slot < 0; slot = now; pictures()
@@ -648,6 +655,6 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     override fun onDestroy() {
         super.onDestroy()
         if (Playing.now === this) Playing.now = null
-        hands.removeCallbacksAndMessages(null); Ambience.leaves(); eyes.close(); scope.cancel(); glimpse.close(); sitting?.close(); sitting = null; session?.release(); HomeRow.soon()
+        hands.removeCallbacksAndMessages(null); Ambience.leaves(); eyes.shut(); scope.cancel(); glimpse.close(); sitting?.close(); sitting = null; session?.release(); HomeRow.soon()
     }
 }

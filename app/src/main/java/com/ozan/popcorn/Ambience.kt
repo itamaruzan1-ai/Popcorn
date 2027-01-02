@@ -1,14 +1,10 @@
 package com.ozan.popcorn
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
-import android.view.PixelCopy
-import android.view.SurfaceView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -21,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -370,49 +367,39 @@ object Ambience {
     }
 }
 
-/** Looks at the film now and then, at a picture as small as a stamp, and checks that this costs the film nothing. */
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class Eyes(private val c: Context, private val scope: CoroutineScope, private val view: () -> SurfaceView?, private val player: () -> androidx.media3.exoplayer.ExoPlayer?) {
-    private var job: Job? = null; private val w = 48; private val h = 27
-    private val small by lazy { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
-    private val aside by lazy { HandlerThread("eyes", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply { start() } }
-    @Volatile private var busy = false; @Volatile private var misses = 0; @Volatile private var took = 0L; @Volatile private var looks = 0; private var last: Hue? = null
+/**
+ * The colours of the scenes, known before they come. The film that plays is never touched: on a streamer even a look at its picture can stop it. Instead the
+ * silent player of the small pictures walks a little ahead, in a light version of the same film, one whole picture every few seconds, and only while the film
+ * itself has enough in store.
+ */
+class Eyes(private val scope: CoroutineScope, private val film: () -> Sitting?, private val glimpse: Glimpse) {
+    private var job: Job? = null; private val known = java.util.TreeMap<Double, Hue>(); private var of: Any? = null
+    private var asked = -1.0; private var last: Hue? = null; private var tired: Any? = null
 
     fun open() { if (job?.isActive == true || !Ambience.on || !Ambience.scene) return; job = scope.launch { watch() } }
-    fun shut() { job?.cancel(); job = null }
-    fun close() { shut(); if (looks > 0) aside.quitSafely() }
+    fun shut() { job?.cancel(); job = null; glimpse.seen = null; last = null }
 
-    private fun drops(): Int = player()?.videoDecoderCounters?.let { it.ensureUpdated(); it.droppedBufferCount } ?: 0
     private suspend fun watch() {
-        delay(1500)
-        var open = true; var left = 14; var from = drops(); var with = 0f; var second = false           // windows of 14 looks, and after a bad one the same time without looking
-        while (true) {
-            if (open) look()
-            delay(1000)
-            if (misses >= 4) { Log.i("Popcorn", "eyes: the picture can't be read here"); return }
-            if (looks >= 8 && took / looks > 90) return heavy("a look takes ${took / looks} ms")
-            if (--left > 0) continue
-            val n = (drops() - from) / 14f
-            if (open) { if (n >= 0.3f) { with = n; open = false } else second = false }
-            else { if (n < with * 0.5f) { if (second) return heavy("drops $with a second, without it $n"); second = true }; open = true }
-            left = 14; from = drops()
+        val s = film() ?: return; val mark: Any = s to s.source?.id; if (tired == mark) return
+        if (of != mark) { of = mark; known.clear(); asked = -1.0 }
+        glimpse.seen = { at, b -> scope.launch { val h = withContext(Dispatchers.Default) { val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height); Ambience.colour(px, b.width, b.height, Prefs.flag("moodSoft", false)) }; if (h != null && of == mark) known[at] = h } }
+        // How the film runs without us, to know whether it suffers from us.
+        delay(8000); var from = s.drops; var began = SystemClock.elapsedRealtime(); var usual = -1f; var bad = 0
+        while (film() === s && (s to s.source?.id) == mark) {
+            val t = s.time; val now = SystemClock.elapsedRealtime()
+            if (now - began > 15_000) {
+                val n = (s.drops - from) * 1000f / (now - began); from = s.drops; began = now
+                if (usual < 0) usual = n else if (n > usual + 0.6f) { if (++bad >= 2) { Log.i("Popcorn", "eyes: the film drops $n a second, without us $usual"); tired = mark; glimpse.seen = null; last = null; return Ambience.fixed() } } else bad = 0
+            }
+            if (usual >= 0) {
+                if (!glimpse.open && s.length > 60) { val l = s.light(); if (l.firstOrNull()?.let(s::plain) == true) glimpse.begin(l, s.length) }
+                // After a jump it begins anew from there.
+                if (asked < t || asked > t + 60) asked = t - 3
+                if (asked < t + 30 && s.rich && glimpse.file?.let(s::plain) == true && asked + 6 < s.length && glimpse.ahead(asked + 6)) asked += 6
+                while (known.size > 400) known.pollFirstEntry()
+                known.floorEntry(t + 1.0)?.takeIf { t - it.key < 15 }?.value?.let { h -> if (last?.differs(h) != false) { last = h; Ambience.scene(h) } }
+            }
+            delay(400)
         }
     }
-    private fun heavy(why: String) {
-        Log.i("Popcorn", "eyes: too heavy, $why"); Prefs.put("moodKind", "film"); Prefs.put("moodHeavy", true); Ambience.fixed()
-        android.widget.Toast.makeText(c, "האור לפי הסצנה מכביד על הסטרימר. עברתי לאור קבוע", android.widget.Toast.LENGTH_LONG).show()
-    }
-    private fun look() {
-        val s = view()?.holder?.surface?.takeIf { it.isValid } ?: return; if (busy) return
-        busy = true; val at = SystemClock.elapsedRealtime()
-        try {
-            PixelCopy.request(s, null, small, { r ->
-                took += SystemClock.elapsedRealtime() - at; looks++
-                if (r == PixelCopy.SUCCESS) { misses = 0; val px = IntArray(w * h); small.getPixels(px, 0, w, 0, 0, w, h); Ambience.colour(px, w, h, Prefs.flag("moodSoft", false))?.let(::saw) } else misses++
-                busy = false
-            }, Handler(aside.looper))
-        } catch (e: Exception) { misses++; busy = false }
-    }
-    /** Twice in a row, so that a flash of a shot doesn't light up the room. */
-    private fun saw(h: Hue) { val l = last; last = h; if (l != null && !l.differs(h)) Ambience.scene(h) }
 }

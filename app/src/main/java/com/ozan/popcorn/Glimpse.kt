@@ -30,13 +30,19 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
     private val kept = HashMap<Int, Bitmap>()
     private var want: Double? = null; private var asked = 0.0; private var busy = false; private var ready = false
     val open get() = player != null
+    /** What it is open on. */
+    var file: Source? = null; private set
+    /** For the light of the room: a moment of the film, and it as a stamp. */
+    var seen: ((Double, Bitmap) -> Unit)? = null; private var scouting = false
+    /** false: not now, it is busy or its owner is looking. */
+    fun ahead(at: Double): Boolean { val p = player ?: return false; if (busy || !ready || looking || want != null) return false; busy = true; scouting = true; asked = at; p.seekTo((at * 1000).toLong()); return true }
 
     fun begin(sources: List<Source>, long: Double) {
         if (player != null || sources.isEmpty()) return
         files = sources; length = long; next()
     }
     private fun next() {
-        stop(); val s = files.firstOrNull() ?: return; files = files.drop(1)
+        stop(); val s = files.firstOrNull() ?: return; files = files.drop(1); file = s
         val g = TextureView(c).apply { isFocusable = false; alpha = 0.004f }; glass = g
         stage.addView(g, 0, ViewGroup.LayoutParams(c.dp(224), c.dp(126)))        // behind the film. Beside a film that is narrower than the screen it would show, so it is all but clear; its pictures aren't
         val soft = MediaCodecSelector { mime, secure, tunnel -> MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunnel).sortedByDescending { it.softwareOnly } }
@@ -60,6 +66,11 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
     }
     private fun arrived() {
         val g = glass ?: return
+        if (scouting) {
+            scouting = false; val at = (player?.currentPosition ?: 0) / 1000.0
+            seen?.let { f -> if (g.isAvailable && g.width > 0) runCatching { g.getBitmap(48, 27) }.getOrNull()?.let { f(at, it) } }
+            busy = false; return go()
+        }
         if (g.isAvailable && g.width > 0) runCatching { g.getBitmap(g.width, g.height) }.getOrNull()?.let { b ->
             if (kept.size > 90) kept.clear()
             kept[(asked / 10).toInt()] = b; shown()
@@ -83,6 +94,6 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
         val to = want ?: (if (looking) listOf(0, 1, -1, 2, -2, 3, -3).map { (latest / 10).toInt() + it }.firstOrNull { it >= 0 && it * 10.0 < length && kept[it] == null }?.let { it * 10.0 + 0.5 } else null) ?: return
         want = null; busy = true; asked = to; p.seekTo((to * 1000).toLong())
     }
-    private fun stop() { player?.release(); player = null; glass?.let { stage.removeView(it) }; glass = null; busy = false; ready = false }
+    private fun stop() { player?.release(); player = null; glass?.let { stage.removeView(it) }; glass = null; busy = false; ready = false; scouting = false; file = null }
     fun close() { files = emptyList(); stop(); kept.clear(); want = null }
 }

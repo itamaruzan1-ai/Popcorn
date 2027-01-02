@@ -35,7 +35,9 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
     private var meeting = false; private var part = if (then != null || Link.phone == null) Part.PHONE else Part.PLAYER
     private val menu = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
     private val pane = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(16), dp(4), dp(16), dp(54)) }
-    private val scroll = android.widget.ScrollView(a).apply { isVerticalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(36)); addView(pane, FrameLayout.LayoutParams(MATCH, WRAP)) }
+    private val scroll = android.widget.ScrollView(a).apply { isVerticalScrollBarEnabled = false; isFocusable = false; clipToPadding = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(36)); addView(pane, FrameLayout.LayoutParams(MATCH, WRAP))
+        // What is scrolled away ends here, and doesn't run on over the picture above.
+        addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ -> v.clipBounds = android.graphics.Rect(0, 0, r - l, b - t) } }
     /** Above the lines, and it doesn't move with them: the name of the part, and what shows what was chosen. */
     private val head = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(40), dp(22), dp(8)) }
     private var show: (() -> Unit)? = null; private var kettle: KettleView? = null
@@ -192,7 +194,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 val room = RoomView(a); stage(room, 196); room.films(scope, listOf("home-movie", "home-tv", "home-series").mapNotNull { Kept.get(it)?.second }.flatten().flatMap { r -> r.items.take(6) }.mapNotNull { it.backdrop }.distinct()); show = { room.on = Ambience.on; room.scene = Ambience.scene; room.soft = Prefs.flag("moodSoft", false); room.ring = Ambience.ring }; show?.invoke()
                 flag("מצב אווירה", if (!Ambience.on) null else Ambience.found.ifEmpty { "מחפש את האורות ברשת…" }, "moodLight", false) { if (Ambience.on) light() else Ambience.leaves(); again = true }
                 if (Ambience.on) {
-                    pick("האור", if (Prefs.flag("moodHeavy", false)) "לפי הסצנה הכביד על הסטרימר, ולכן האור קבוע" else "ענבר חם וקבוע, או צבע שמתחלף עם הסרט", { if (Ambience.scene) "לפי הסצנה" else "ענבר חם" }) { Prefs.put("moodKind", if (Ambience.scene) "film" else "scene"); Prefs.put("moodHeavy", false) }
+                    pick("האור", "ענבר חם וקבוע, או צבע שמתחלף עם הסרט. כשאין לסרט גרסה קלה, נשאר ענבר", { if (Ambience.scene) "לפי הסצנה" else "ענבר חם" }) { Prefs.put("moodKind", if (Ambience.scene) "film" else "scene") }
                     flag("סנכרון הצבע העליון של התקרה", "כבוי: רק לד הטלוויזיה משנה צבע", "moodRing", false) { Ambience.ringChanged() }
                     pick("עוצמה", null, { if (Prefs.flag("moodSoft", false)) "עדינה" else "רגילה" }) { Prefs.put("moodSoft", !Prefs.flag("moodSoft", false)) }
                     pick("לנסות בחדר עכשיו", "האור משתנה לכמה שניות וחוזר", { "" }) { Ambience.test() }

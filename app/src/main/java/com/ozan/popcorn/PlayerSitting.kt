@@ -598,7 +598,7 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
 
     private fun tick() {
         if (stage != Stage.ON) return
-        val t = time
+        val t = time; thaw(t)
         if (picked != null) { val w = Words.at(t - delay, cues); val h = Words.at(t - delay, cues, true); if (w != said || h != saidAbove) { said = w; saidAbove = h; ui.words(w, h) } }
         val ep = episode
         if (!spansAsked && series && ep != null && length > 300 && details != null && Prefs.flag("skipIntro", true)) { spansAsked = true; scope.launch { val l = Skips.of(title, ep, title.imdb(details), length); if (episode == ep) spans = l } }
@@ -611,9 +611,20 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     fun light(): List<Source> {
         val s = source ?: return emptyList()
         if (net != Line.FINE || Meter.weak != null) return emptyList()
-        val plain = { o: Source -> o.facts.hdr == null && o.facts.lines in 1..1080 && o.facts.codec != "AV1" }
         if (plain(s)) return listOf(s)
         return sources.filter { it.id != s.id && plain(it) && it.id !in failed && !it.facts.slow && !it.facts.fake && it.verdict == Naming.Verdict.RIGHT && it.bytes != null }.sortedBy { it.bytes }.take(3) + s
+    }
+    fun plain(o: Source) = o.facts.hdr == null && o.facts.lines in 1..1080 && o.facts.codec != "AV1"
+    /** Enough of the film is here for something else to use the network a little. */
+    val rich get() = stage == Stage.ON && !paused && !waiting && net == Line.FINE && (buffered - time > 25 || (length > 0 && buffered > length - 3))
+    val drops: Int get() = player.videoDecoderCounters?.let { it.ensureUpdated(); it.droppedBufferCount } ?: 0
+    private var pictures = -1; private var movedAt = 0L; private var thawed = 0L
+    /** On some streamers the picture can freeze while the sound goes on. A tiny step back opens it again, as the owner would do by hand. */
+    private fun thaw(t: Double) {
+        val c = player.videoDecoderCounters ?: return; c.ensureUpdated(); val n = c.renderedOutputBufferCount
+        if (n != pictures || !player.isPlaying || waiting || now - sought < 5000 || (length > 0 && t > length - 8)) { pictures = n; movedAt = now; return }
+        if (now - movedAt < 3500 || now - thawed < 20_000) return
+        android.util.Log.i("Popcorn", "the picture stands at $t, opening it again"); thawed = now; movedAt = now; seek(max(0.0, t - 1))
     }
     fun keep() { if (stage == Stage.ON && time > 5) Store.put(title, episode, time, length, true) }
 

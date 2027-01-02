@@ -118,7 +118,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
             if (now && !was) lift() else if (was && !now) teaser.stop()
         }
     }
-    private fun lift() { board.title?.let { t -> teaser.want(t, 700, { if (a.top === this && grid.selectedPosition <= 0) board.place(view) else null }, board::film) } }
+    private fun lift() { board.title?.let { t -> teaser.want(t, 1500, { if (a.top === this && grid.selectedPosition <= 0) board.place(view) else null }, board::film) } }
 
     override fun shown(first: Boolean) {
         if (!first) { build(); refresh(); return }
@@ -385,7 +385,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
     private var job: Job? = null; private var hebrew = true; private var liked: List<Title> = emptyList()
     private val system get() = a.getSystemService(InputMethodManager::class.java)
     private val field = EditText(a).apply {
-        hint = "סרט, סדרה"; setHintTextColor(0xFF77777E.toInt()); setTextColor(Color.WHITE); textSize = 18f; typeface = resources.getFont(R.font.rubik_medium); showSoftInputOnFocus = false
+        hint = "סרט, סדרה"; setHintTextColor(0xFF77777E.toInt()); setTextColor(Color.WHITE); textSize = 15f; typeface = resources.getFont(R.font.rubik_medium); showSoftInputOnFocus = false
         isSingleLine = true; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         background = rounded(0xFF1B1B1F.toInt(), dp(8).toFloat()); foreground = a.ring(8); setPadding(dp(14), 0, dp(14), 0); gravity = Gravity.CENTER_VERTICAL or Gravity.START; textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         addTextChangedListener(object : TextWatcher {
@@ -400,7 +400,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
     private val ideas = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private var first: View? = null
 
-    private fun key(name: String, icon: Int? = null, say: String = name, press: () -> Unit) = a.label(17f, Color.WHITE, R.font.rubik_medium).apply {
+    private fun key(name: String, icon: Int? = null, say: String = name, press: () -> Unit) = a.label(14.5f, Color.WHITE, R.font.rubik_medium).apply {
         text = name; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; isFocusable = true; isClickable = true; contentDescription = say; if (icon != null) { icon(icon); setPadding(dp(SIDE - 9), 0, 0, 0) }
         background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(5).toFloat())); addState(intArrayOf(), rounded(0xFF2A2A30.toInt(), dp(5).toFloat())) }
         setTextColor(android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(NIGHT, Color.WHITE))); setOnClickListener { press() }
@@ -410,7 +410,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
     /** Rows of six, in the order of the alphabet. */
     private fun letters(focus: Int = -1) {
         board.removeAllViews()
-        fun row(l: List<Pair<View, Int>>) = board.addView(LinearLayout(a).apply { clipChildren = false; l.forEach { (v, n) -> addView(v, LinearLayout.LayoutParams(dp(SIDE * n + 4 * (n - 1)), dp(34)).apply { marginEnd = dp(4) }) } }, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = a.dp(4) })
+        fun row(l: List<Pair<View, Int>>) = board.addView(LinearLayout(a).apply { clipChildren = false; l.forEach { (v, n) -> addView(v, LinearLayout.LayoutParams(dp(SIDE * n + GAP * (n - 1)), dp(29)).apply { marginEnd = dp(GAP) }) } }, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = a.dp(GAP) })
         val change = key(if (hebrew) "abc" else "אבג", say = "החלפת שפה") { hebrew = !hebrew; letters(0) }
         row(listOf(change to 2, key("רווח") { write(" ") } to 2, key("⌫", say = "מחיקה") { wipe() }.apply { setOnLongClickListener { field.setText(""); true } } to 2))
         val all = (if (hebrew) "אבגדהוזחטיכךלמםנןסעפףצץקרשת'״" else "abcdefghijklmnopqrstuvwxyz'&-").map { c -> key("$c") { write("$c") } }
@@ -431,7 +431,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
             orientation = LinearLayout.VERTICAL; clipChildren = false
             addView(LinearLayout(a).apply { clipChildren = false; addView(field, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }); addView(key("", R.drawable.ic_dubbed, "חיפוש בקול") { a.listen() }.apply { setPadding(dp(12), 0, dp(12), 0); compoundDrawablePadding = 0 }, LinearLayout.LayoutParams(dp(42), dp(42))) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(12) })
             addView(board, LinearLayout.LayoutParams(WRAP, WRAP)); addView(ideas, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(6) })
-        }, FrameLayout.LayoutParams(dp(SIDE * 6 + 20), MATCH, Gravity.START).apply { marginStart = dp(48); topMargin = dp(28) })
+        }, FrameLayout.LayoutParams(dp(SIDE * 6 + GAP * 5), MATCH, Gravity.START).apply { marginStart = dp(48); topMargin = dp(28) })
         addView(note, FrameLayout.LayoutParams(dp(560), WRAP, Gravity.START).apply { marginStart = dp(LEFT + 8); topMargin = dp(34) })
         addView(FrameLayout(a).apply { addView(grid, FrameLayout.LayoutParams(MATCH, MATCH)); addView(waiting, FrameLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(30) }) }, FrameLayout.LayoutParams(dp(FLAT * 4 + 36 + 16), MATCH, Gravity.START).apply { marginStart = dp(LEFT); topMargin = dp(70) })
     }
@@ -449,7 +449,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
         if (q.length < 2) {
             waiting.gone(); note.text = "מומלצים בשבילך"
             items.reset((liked.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked } + Store.wanted() + Store.recents().map { it.title }).distinctBy { it.key }.take(32).map(::card))
-            offer(listOf(Filter.comedy, Filter.action, Filter.family, Filter.horror).map { f -> f.title to { a.push(CategoryScreen(a, f, Kind.MOVIE)) } })
+            offer(listOf(Filter.comedy, Filter.action, Filter.family, Filter.horror, Filter.thriller, Filter.animation).map { f -> f.title to { a.push(CategoryScreen(a, f, Kind.MOVIE)) } })
             return
         }
         job = scope.launch {
@@ -457,14 +457,14 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
             val list = withContext(Dispatchers.IO) { Tmdb.search(q) }
             items.reset(list.map(::card)); grid.selectedPosition = 0
             note.text = if (list.isEmpty()) "" else "תוצאות עבור \"$q\""
-            offer(list.take(4).map { t -> sided(t.name) to { title(t) } })
+            offer(list.take(6).map { t -> sided(t.name) to { title(t) } })
             if (list.isEmpty()) waiting.nothing("לא מצאתי \"$q\"") else waiting.gone()
         }
     }
     override fun click(item: Item) { item.title()?.let(::title) }
     override fun hold(item: Item) { item.title()?.let(::quickPlay) }
     override fun back(): Boolean = if (grid.hasFocus()) { first?.requestFocus(); true } else false
-    private companion object { const val SIDE = 39; const val LEFT = 324 }
+    private companion object { const val SIDE = 31; const val GAP = 3; const val LEFT = 292 }
 }
 
 // MARK: - one title

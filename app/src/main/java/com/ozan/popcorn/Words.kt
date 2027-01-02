@@ -55,8 +55,10 @@ object Words {
     }
 
     private val tags = Regex("""\{\\?[^}]*\}|</?[^>]+>"""); private val signs = Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+    /** Two spaces in a row, or one that is wider than a space. */
+    private val gaps = Regex("[\\s\u00A0\u2000-\u200B\u202F\u205F\u3000\uFEFF]+")
     fun clean(s: String): String = s.replace(tags, "").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&quot;", "\"")
-        .lines().map { it.replace(signs, "").trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        .lines().map { it.replace(signs, "").replace(gaps, " ").trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 
     private const val marks = ".,!?:;\u2026"; private const val dashes = "-\u2013\u2014"
     private class Parts(val dashHead: Boolean, val head: String, val words: String, val tail: String, val dashTail: Boolean)
