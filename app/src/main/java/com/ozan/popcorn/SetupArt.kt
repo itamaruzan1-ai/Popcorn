@@ -47,7 +47,7 @@ class RoomView(c: Context) : View(c) {
     /** What is chosen now. */
     var on = false; var scene = false; var soft = false
     private class Shot(val picture: Bitmap, val tint: Int, val light: Float)
-    private var shots = emptyList<Shot>(); private val film = 0xFF2A48F0.toInt()
+    private var shots = emptyList<Shot>(); private val film = 0xFFFFB66E.toInt()
     private var lamp = 1f; private var glow = 0f; private var tint = film; private var last = 0L; private val born = SystemClock.uptimeMillis()
 
     /** Scenes out of films that stand on the home page. The light of each is worked out as it is in a film that plays. */

@@ -192,7 +192,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 val room = RoomView(a); stage(room, 196); room.films(scope, listOf("home-movie", "home-tv", "home-series").mapNotNull { Kept.get(it)?.second }.flatten().flatMap { r -> r.items.take(6) }.mapNotNull { it.backdrop }.distinct()); show = { room.on = Ambience.on; room.scene = Ambience.scene; room.soft = Prefs.flag("moodSoft", false) }; show?.invoke()
                 flag("מצב אווירה", if (!Ambience.on) null else Ambience.found.ifEmpty { "מחפש את האורות ברשת…" }, "moodLight", false) { if (Ambience.on) light() else Ambience.leaves(); again = true }
                 if (Ambience.on) {
-                    pick("האור", if (Prefs.flag("moodHeavy", false)) "לפי הסצנה הכביד על הסטרימר, ולכן האור קבוע" else "קבוע בכחול עמוק, או מתחלף עם הצבעים של הסרט", { if (Ambience.scene) "לפי הסצנה" else "קבוע" }) { Prefs.put("moodKind", if (Ambience.scene) "film" else "scene"); Prefs.put("moodHeavy", false) }
+                    pick("האור", if (Prefs.flag("moodHeavy", false)) "לפי הסצנה הכביד על הסטרימר, ולכן האור קבוע" else "ענבר חם וקבוע, או צבע שמתחלף עם הסרט", { if (Ambience.scene) "לפי הסצנה" else "ענבר חם" }) { Prefs.put("moodKind", if (Ambience.scene) "film" else "scene"); Prefs.put("moodHeavy", false) }
                     pick("עוצמה", null, { if (Prefs.flag("moodSoft", false)) "עדינה" else "רגילה" }) { Prefs.put("moodSoft", !Prefs.flag("moodSoft", false)) }
                     pick("לנסות בחדר עכשיו", "האור משתנה לכמה שניות וחוזר", { "" }) { Ambience.test() }
                 }

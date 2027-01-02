@@ -176,8 +176,9 @@ object Ambience {
     @Volatile var found = ""; private set
     var news: (() -> Unit)? = null
 
-    private val film get() = if (soft) Hue(230f, 92f, 7, 13) else Hue(230f, 92f, 20, 32)
-    private val rest get() = if (soft) Hue(30f, 78f, 8, 12) else Hue(30f, 78f, 16, 24)
+    /** The warm amber that the owner has in his room anyway. In a pause the same, a little stronger, so that one sees where to walk. */
+    private val film get() = if (soft) Hue(30f, 57f, 7, 13) else Hue(30f, 57f, 20, 32)
+    private val rest get() = if (soft) Hue(30f, 57f, 13, 20) else Hue(30f, 57f, 30, 44)
     private fun say(s: String) { Log.i("Popcorn", "lights: $s") }
 
     init {
