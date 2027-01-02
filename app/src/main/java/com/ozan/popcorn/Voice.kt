@@ -100,7 +100,7 @@ class SyncScreen(a: MainActivity) : Screen(a) {
 /** The same popcorn, but in the very player that shows the trailers, with the delay that it will have there. What fits here fits in a trailer. */
 @android.annotation.SuppressLint("SetJavaScriptEnabled")
 class ClipSyncScreen(a: MainActivity) : Screen(a) {
-    private val now = a.label(24f, CORN, R.font.rubik_bold)
+    private val now = a.label(24f, CORN, R.font.rubik_bold, 2)
     private val done = a.pill("מסונכרן", R.drawable.ic_check) { a.onBackPressed() }
     private var web: android.webkit.WebView? = null
     override val view = FrameLayout(a).apply {
@@ -120,13 +120,14 @@ class ClipSyncScreen(a: MainActivity) : Screen(a) {
         val w = runCatching { android.webkit.WebView(a) }.getOrNull() ?: return; web = w
         w.settings.javaScriptEnabled = true; w.settings.mediaPlaybackRequiresUserGesture = false; w.settings.allowFileAccess = true
         w.setBackgroundColor(android.graphics.Color.BLACK); w.isFocusable = false; w.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        w.webChromeClient = object : android.webkit.WebChromeClient() { override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { android.util.Log.i("Popcorn", "clip sync: " + m.message().take(200)); return true } }
+        w.webChromeClient = object : android.webkit.WebChromeClient() { override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { android.util.Log.i("Popcorn", "clip sync: " + m.message().take(200)); if ("too slow" in m.message()) view.post { slow = true; say() }; return true } }
         w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: android.webkit.WebView, url: String?) { tell(); v.evaluateJavascript(TRAILER_EYES, null) } }
         w.addJavascriptInterface(Mute(), "app"); view.addView(w, 0, FrameLayout.LayoutParams(MATCH, MATCH))
         w.loadDataWithBaseURL("file:///android_asset/intros/", "<body style='margin:0;background:#000;overflow:hidden'><div style='position:relative;width:100vw;height:100vh'><video src='sync.mp4' loop autoplay playsinline style='position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain'></video></div></body>", "text/html", "utf-8", null)
     }
-    private fun tell() { web?.evaluateJavascript("window.late=${Voice.clip}", null) }
-    private fun say() { now.text = Voice.said(Voice.clip) }
-    override fun arrow(key: Int): Boolean { Prefs.put("voiceClip", (Voice.clip + if (key == KeyEvent.KEYCODE_DPAD_RIGHT) Voice.STEP else -Voice.STEP).coerceIn(0, 800)); tell(); say(); return true }
+    private fun tell() { web?.evaluateJavascript("window.dull=0;window.late=${Voice.clip}", null) }
+    private var slow = false
+    private fun say() { now.text = if (slow) "הסטרימר לא מספיק לעכב את התמונה" else Voice.said(Voice.clip) }
+    override fun arrow(key: Int): Boolean { Prefs.put("voiceClip", (Voice.clip + if (key == KeyEvent.KEYCODE_DPAD_RIGHT) Voice.STEP else -Voice.STEP).coerceIn(0, 800)); slow = false; tell(); say(); return true }
     override fun hidden() { web?.let { it.loadUrl("about:blank"); view.removeView(it); it.destroy() }; web = null }
 }

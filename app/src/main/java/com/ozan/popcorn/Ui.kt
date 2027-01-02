@@ -155,7 +155,9 @@ class AskView(c: Context, question: String, yes: String, no: String, private val
         setBackgroundColor(0x99000000.toInt()); isClickable = true
         addView(LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; background = rounded(0xF21B1B1F.toInt(), dp(22).toFloat()); setPadding(dp(38), dp(26), dp(38), dp(24)); clipChildren = false; clipToPadding = false
-            addView(c.label(24f, CREAM, R.font.rubik_bold).apply { text = question; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER })
+            // As wide as it needs, never cut.
+            minimumWidth = dp(340)
+            addView(c.label(24f, CREAM, R.font.rubik_bold, 2).apply { text = question; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(4), 0, dp(4), 0) }, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(c.label(13f, DIM).apply { text = "חזור פעם נוספת יוצא מיד"; gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(6) })
             addView(LinearLayout(c).apply {
                 clipChildren = false; gravity = Gravity.CENTER

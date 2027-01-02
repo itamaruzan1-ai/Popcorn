@@ -137,7 +137,7 @@ class MainActivity : Activity() {
         if (stack.size > 1) pop() else askToLeave()
     }
 
-    override fun onStop() { super.onStop(); top?.covered(); intro?.finish(); if (top is SyncScreen || top is TrailerScreen) pop() }
+    override fun onStop() { super.onStop(); top?.covered(); intro?.finish(); if (top is SyncScreen || top is ClipSyncScreen || top is TrailerScreen) pop() }
     override fun onRestart() { super.onRestart(); stack.lastOrNull()?.shown(false) }
     override fun onDestroy() { super.onDestroy(); intro?.finish(); stack.forEach { it.scope.cancel(); it.hidden() } }
 

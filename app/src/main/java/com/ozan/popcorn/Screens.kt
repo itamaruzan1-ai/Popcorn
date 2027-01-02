@@ -225,8 +225,10 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
     }
     override fun back(): Boolean {
         if (moving != null) { drop(); return true }
-        if (grid.hasFocus() && grid.selectedPosition > 0) { grid.selectedPosition = 0; grid.post { board.take() }; return true }
-        return false
+        // From anywhere on the page to the keys at its top. Only from there the next one asks whether to leave.
+        if (bar.hasFocus()) return false
+        if (grid.selectedPosition > 0) grid.selectedPosition = 0
+        kinds[kind].requestFocus(); return true
     }
     private companion object { const val TOP = 62 }
 }
