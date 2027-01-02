@@ -211,9 +211,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         }
         cover.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false
-            addView(logo, LinearLayout.LayoutParams(dp(400), dp(78))); addView(name, LinearLayout.LayoutParams(dp(700), WRAP)); addView(line, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) })
-            addView(status, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(8) }); addView(ways, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) })
-        }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply { topMargin = dp(406) })
+            addView(logo, LinearLayout.LayoutParams(dp(400), dp(70))); addView(name, LinearLayout.LayoutParams(dp(700), WRAP)); addView(line, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(6) })
+            addView(status, LinearLayout.LayoutParams(dp(700), WRAP).apply { topMargin = dp(6) }); addView(ways, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) })
+            // From the foot of the screen upwards: however much is said, the last line is never cut.
+        }, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { bottomMargin = dp(16) })
         root.addView(cover, FrameLayout.LayoutParams(MATCH, MATCH))
 
         hud = Hud(this, object : Hud.Does {
@@ -633,7 +634,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     /** Three buttons need the room of a large name. */
     private var low: Int
         get() = ways.visibility
-        set(v) { ways.visibility = v; val h = dp(if (v == View.VISIBLE) 42 else 78); if (logo.layoutParams.height != h) { logo.layoutParams = logo.layoutParams.apply { height = h }; name.textSize = if (v == View.VISIBLE) 26f else 38f } }
+        set(v) { ways.visibility = v; val h = dp(if (v == View.VISIBLE) 38 else 70); if (logo.layoutParams.height != h) { logo.layoutParams = logo.layoutParams.apply { height = h }; name.textSize = if (v == View.VISIBLE) 26f else 38f } }
     override fun leave() = finish()
     override fun act(what: String) {
         val s = sitting ?: return
