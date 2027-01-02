@@ -43,22 +43,22 @@ class RoomView(c: Context) : View(c) {
 
     private fun halo(c: Canvas, x: Float, y: Float, rx: Float, ry: Float, color: Int, a: Float) {
         if (a <= 0.01f) return
-        p.shader = RadialGradient(0f, 0f, 1f, intArrayOf(ColorUtils.setAlphaComponent(color, (255 * a.coerceAtMost(1f)).toInt()), ColorUtils.setAlphaComponent(color, (95 * a.coerceAtMost(1f)).toInt()), ColorUtils.setAlphaComponent(color, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        p.shader = RadialGradient(0f, 0f, 1f, intArrayOf(ColorUtils.setAlphaComponent(color, (255 * a.coerceAtMost(1f)).toInt()), ColorUtils.setAlphaComponent(color, (140 * a.coerceAtMost(1f)).toInt()), ColorUtils.setAlphaComponent(color, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
         c.save(); c.translate(x, y); c.scale(rx, ry); c.drawRect(-1f, -1f, 1f, 1f, p); c.restore(); p.shader = null
     }
     override fun onDraw(c: Canvas) {
         val now = SystemClock.uptimeMillis(); val step = if (last == 0L) 1f else min(1f, (now - last) / 700f); last = now
-        val t = (now - born) / 1000f; val n = (t / 4).toInt(); val a = shots[n % shots.size]; val b = shots[(n + 1) % shots.size]; val k = ((t / 4 - n) * 4 - 2.9f).coerceIn(0f, 1f)
+        val t = (now - born) / 1000f; val n = (t / 4).toInt(); val a = shots[n % shots.size]; val b = shots[(n + 1) % shots.size]; val k = (((t / 4 - n) * 4 - 3.2f) / 0.8f).coerceIn(0f, 1f)
         val want = if (scene) ColorUtils.blendARGB(a[2], b[2], k) else film
-        lamp += ((if (on) 0f else 1f) - lamp) * step; glow += ((if (!on) 0f else if (soft) 0.42f else 0.85f) - glow) * step; tint = ColorUtils.blendARGB(tint, want, step)
+        lamp += ((if (on) 0f else 1f) - lamp) * step; glow += ((if (!on) 0f else if (soft) 0.5f else 1f) - glow) * step; tint = ColorUtils.blendARGB(tint, want, step)
         val w = width.toFloat(); val h = height.toFloat(); val floor = h * 0.8f
         // The wall and the floor, darker as the white lamp goes down.
         p.shader = LinearGradient(0f, 0f, 0f, floor, ColorUtils.blendARGB(0xFF101014.toInt(), 0xFF6B6259.toInt(), lamp), ColorUtils.blendARGB(0xFF17171C.toInt(), 0xFF8A7F73.toInt(), lamp), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, floor, p)
         p.shader = LinearGradient(0f, floor, 0f, h, ColorUtils.blendARGB(0xFF0C0A0A.toInt(), 0xFF4A382B.toInt(), lamp), ColorUtils.blendARGB(0xFF060505.toInt(), 0xFF2E221A.toInt(), lamp), Shader.TileMode.CLAMP); c.drawRect(0f, floor, w, h, p); p.shader = null
         val tv = RectF(w / 2 - h * 0.5f, h * 0.2f, w / 2 + h * 0.5f, h * 0.2f + h * 0.5625f)
         // The ring of the ceiling, and the strip behind the TV.
-        halo(c, w / 2, h * 0.02f, w * 0.62f, h * 0.62f, tint, glow * 0.55f); halo(c, w / 2, h * 0.02f, w * 0.5f, h * 0.7f, 0xFFFFE9C8.toInt(), lamp * 0.75f)
-        halo(c, tv.centerX(), tv.centerY(), tv.width() * 0.86f, tv.height() * 1.02f, tint, glow)
+        halo(c, w / 2, h * 0.02f, w * 0.62f, h * 0.7f, tint, glow * 0.6f); halo(c, w / 2, h * 0.02f, w * 0.5f, h * 0.7f, 0xFFFFE9C8.toInt(), lamp * 0.75f)
+        halo(c, tv.centerX(), tv.centerY(), tv.width() * 1.05f, tv.height() * 1.2f, tint, glow * 0.95f)
         halo(c, w / 2, h * 0.97f, w * 0.42f, h * 0.17f, tint, glow * 0.42f)
         box.set(w / 2 - h * 0.2f, h * 0.015f, w / 2 + h * 0.2f, h * 0.085f); p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.016f; p.color = ColorUtils.blendARGB(ColorUtils.blendARGB(0xFF3A3A40.toInt(), tint, glow), 0xFFFFF4DF.toInt(), lamp * 0.8f); c.drawOval(box, p); p.style = Paint.Style.FILL
         p.color = ColorUtils.blendARGB(0xFF2A2A2E.toInt(), 0xFFFFF7E8.toInt(), lamp); box.inset(h * 0.05f, h * 0.014f); c.drawOval(box, p)

@@ -115,7 +115,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                     gravity = Gravity.CENTER
                     addView(View(a).apply { background = rounded(if (Link.phone != null) 0xFF34C759.toInt() else 0xFF6B6B72.toInt(), dp(5).toFloat()) }, LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) })
                     addView(a.label(16f, CREAM, R.font.rubik_medium).apply { text = Link.phone?.let { "${ltr(it)} מחובר" } ?: "עוד לא מחובר" })
-                    if (Link.phone != null) addView(a.label(14f, DIM).apply { text = if (Addons.list.isEmpty()) "  ·  אין תוספים" else "  ·  " + Addons.list.joinToString(", ") { ltr(it.name) + if (it.on) "" else " (כבוי)" } })
+                    if (Link.phone != null) addView(a.label(14f, DIM).apply { text = if (Addons.list.isEmpty()) "  ·  אין תוספים" else "  ·  " + Addons.list.joinToString("  ·  ") { ltr(it.name) + if (it.on) "" else " (כבוי)" } })
                 }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(10) })
                 pick(if (Link.phone == null) "חיבור לאייפון" else "חיבור מחדש", "מקלידים באייפון קוד שמופיע כאן", { "" }) { meeting = true; build() }
                 flag("מוכן גם כשפופקורן סגור", "האייפון מוצא את הטלוויזיה גם כשהאפליקציה לא פתוחה", "stayReady", true) { if (Prefs.ready) LinkService.keep(a) else a.stopService(Intent(a, LinkService::class.java)) }
