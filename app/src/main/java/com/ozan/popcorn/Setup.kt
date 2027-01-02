@@ -158,7 +158,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
 
     private fun line(l: Line): Pair<View, () -> Unit> {
         val title = a.label(16.5f, CREAM, R.font.rubik_medium, 2).apply { text = l.title }; val about = l.about?.let { a.label(13f, DIM, lines = 2).apply { text = it } }
-        val value = a.label(15f, CORN, R.font.rubik_medium); val switch = l.on?.let { Switch(a) }; val arrow = if (l.on == null && l.value().isNullOrEmpty()) android.widget.ImageView(a).apply { setImageResource(R.drawable.ic_back); setColorFilter(DIM); rotation = if (scaleX > 0) 0f else 180f } else null
+        val value = a.label(15f, CORN, R.font.rubik_medium); val switch = l.on?.let { Switch(a) }; val arrow = if (l.on == null && l.value().isNullOrEmpty()) android.widget.ImageView(a).apply { setImageResource(R.drawable.ic_back); setColorFilter(DIM); rotation = 180f } else null
         fun again() { value.text = l.value() ?: ""; l.on?.let { switch?.on = it() } }
         val v = LinearLayout(a).apply {
             gravity = Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true; minimumHeight = dp(54); setPadding(dp(18), dp(9), dp(18), dp(9)); contentDescription = l.title
