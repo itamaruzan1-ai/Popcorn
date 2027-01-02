@@ -319,7 +319,8 @@ object Ambience {
     /** Out of a small picture of the film: a colour that stands out, not the grey average of everything. null: nothing to say. */
     fun colour(px: IntArray, w: Int, h: Int, soft: Boolean): Hue? {
         fun luma(c: Int) = (0.299f * (c shr 16 and 255) + 0.587f * (c shr 8 and 255) + 0.114f * (c and 255)) / 255
-        fun row(y: Int) = (0 until w).maxOf { luma(px[y * w + it]) }; fun col(x: Int) = (0 until h).maxOf { luma(px[it * w + x]) }
+        fun row(y: Int) = (0 until w).maxOf { luma(px[y * w + it]) }
+        fun col(x: Int) = (0 until h).maxOf { luma(px[it * w + x]) }
         // The black bars are not part of the picture.
         var t = 0; while (t < h / 3 && row(t) < 0.035f) t++; var b = h; while (b > h * 2 / 3 && row(b - 1) < 0.035f) b--
         var l = 0; while (l < w / 3 && col(l) < 0.035f) l++; var r = w; while (r > w * 2 / 3 && col(r - 1) < 0.035f) r--
