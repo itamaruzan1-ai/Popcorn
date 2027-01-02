@@ -64,6 +64,7 @@ class MainActivity : Activity() {
             place == "search" -> push(SearchScreen(this))
             place == "setup" -> push(SetupScreen(this))
             place == "sync" -> push(SyncScreen(this))
+            kind == "genre" -> Filter.entries.firstOrNull { it.name == place.split(":").getOrNull(1) }?.let { push(GenreScreen(this, it, if (place.endsWith(":series")) Kind.SERIES else Kind.MOVIE)) }
             id != null -> stack.last().scope.launch {
                 Tmdb.one(if (kind == "movie") Kind.MOVIE else Kind.SERIES, id)?.let { push(TitleScreen(this@MainActivity, it)) }
             }
