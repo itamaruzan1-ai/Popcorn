@@ -51,11 +51,11 @@ class RoomView(c: Context) : View(c) {
         val t = (now - born) / 1000f; val n = (t / 4).toInt(); val a = shots[n % shots.size]; val b = shots[(n + 1) % shots.size]; val k = (((t / 4 - n) * 4 - 3.2f) / 0.8f).coerceIn(0f, 1f)
         val want = if (scene) ColorUtils.blendARGB(a[2], b[2], k) else film
         lamp += ((if (on) 0f else 1f) - lamp) * step; glow += ((if (!on) 0f else if (soft) 0.5f else 1f) - glow) * step; tint = ColorUtils.blendARGB(tint, want, step)
-        val w = width.toFloat(); val h = height.toFloat(); val floor = h * 0.8f
+        val w = width.toFloat(); val h = height.toFloat(); val floor = h * 0.89f
         // The wall and the floor, darker as the white lamp goes down.
         p.shader = LinearGradient(0f, 0f, 0f, floor, ColorUtils.blendARGB(0xFF101014.toInt(), 0xFF6B6259.toInt(), lamp), ColorUtils.blendARGB(0xFF17171C.toInt(), 0xFF8A7F73.toInt(), lamp), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, floor, p)
         p.shader = LinearGradient(0f, floor, 0f, h, ColorUtils.blendARGB(0xFF0C0A0A.toInt(), 0xFF4A382B.toInt(), lamp), ColorUtils.blendARGB(0xFF060505.toInt(), 0xFF2E221A.toInt(), lamp), Shader.TileMode.CLAMP); c.drawRect(0f, floor, w, h, p); p.shader = null
-        val tv = RectF(w / 2 - h * 0.5f, h * 0.2f, w / 2 + h * 0.5f, h * 0.2f + h * 0.5625f)
+        val tv = RectF(w / 2 - h * 0.47f, h * 0.165f, w / 2 + h * 0.47f, h * 0.165f + h * 0.529f)
         // The ring of the ceiling, and the strip behind the TV.
         halo(c, w / 2, h * 0.02f, w * 0.62f, h * 0.7f, tint, glow * 0.6f); halo(c, w / 2, h * 0.02f, w * 0.5f, h * 0.7f, 0xFFFFE9C8.toInt(), lamp * 0.75f)
         halo(c, tv.centerX(), tv.centerY(), tv.width() * 1.05f, tv.height() * 1.2f, tint, glow * 0.95f)
@@ -72,12 +72,35 @@ class RoomView(c: Context) : View(c) {
         for (i in 0..12) path.lineTo(tv.left + tv.width() * i / 12f, tv.top + tv.height() * (0.7f + 0.07f * sin(i * 1.7f + 1) + 0.04f * sin(i * 3.1f))); path.lineTo(tv.right, tv.bottom); path.close(); c.drawPath(path, p)
         p.color = ColorUtils.blendARGB(sky, Color.BLACK, 0.75f); path.reset(); path.moveTo(tv.left, tv.bottom); for (i in 0..12) path.lineTo(tv.left + tv.width() * i / 12f, tv.top + tv.height() * (0.86f + 0.05f * sin(i * 2.3f))); path.lineTo(tv.right, tv.bottom); path.close(); c.drawPath(path, p)
         c.restore()
-        // A low cabinet, and the back of the couch.
-        p.color = ColorUtils.blendARGB(0xFF131317.toInt(), 0xFF3B2D23.toInt(), lamp); box.set(w / 2 - h * 0.62f, floor - h * 0.022f, w / 2 + h * 0.62f, floor + h * 0.05f); c.drawRoundRect(box, h * 0.012f, h * 0.012f, p)
+        // A long shelf of light wood that hangs on the wall, with a few things on it, and the back of the couch.
+        shelf(c, w, h)
         val couch = ColorUtils.blendARGB(ColorUtils.blendARGB(0xFF070708.toInt(), tint, glow * 0.1f), 0xFF2F3540.toInt(), lamp); p.color = couch
-        box.set(w / 2 - h * 0.7f, h * 0.905f, w / 2 + h * 0.7f, h * 1.2f); c.drawRoundRect(box, h * 0.06f, h * 0.06f, p)
+        box.set(w / 2 - h * 0.7f, h * 0.935f, w / 2 + h * 0.7f, h * 1.2f); c.drawRoundRect(box, h * 0.06f, h * 0.06f, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.006f; p.color = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(tint, 0xFFFFE9C8.toInt(), lamp), (120 * max(glow, lamp * 0.5f)).toInt()); c.drawArc(box.left, box.top, box.left + h * 0.12f, box.top + h * 0.12f, 180f, 90f, false, p); c.drawLine(box.left + h * 0.06f, box.top, box.right - h * 0.06f, box.top, p); c.drawArc(box.right - h * 0.12f, box.top, box.right, box.top + h * 0.12f, 270f, 90f, false, p); p.style = Paint.Style.FILL
         if (isShown) postInvalidateOnAnimation()
+    }
+
+    /** What a thing looks like in this light: its own colour by the white lamp, and otherwise dark with the colour of the room on it. */
+    private fun lit(own: Int, shine: Float = 0.3f) = ColorUtils.blendARGB(ColorUtils.blendARGB(ColorUtils.blendARGB(own, Color.BLACK, 0.8f), tint, glow * shine), own, lamp)
+    private fun shelf(c: Canvas, w: Float, h: Float) {
+        val l = w * 0.07f; val r = w * 0.93f; val top = h * 0.772f; val thick = h * 0.036f
+        // Nothing stands under it: only its shadow on the wall.
+        p.shader = LinearGradient(0f, top + thick, 0f, top + h * 0.1f, 0x66000000, 0x00000000, Shader.TileMode.CLAMP); c.drawRect(l + h * 0.01f, top + thick, r - h * 0.01f, top + h * 0.1f, p); p.shader = null
+        p.shader = LinearGradient(0f, top, 0f, top + thick, lit(0xFFD9B98A.toInt(), 0.5f), lit(0xFFA9855A.toInt(), 0.16f), Shader.TileMode.CLAMP); box.set(l, top, r, top + thick); c.drawRoundRect(box, h * 0.006f, h * 0.006f, p); p.shader = null
+        p.color = ColorUtils.setAlphaComponent(ColorUtils.blendARGB(tint, 0xFFFFF0D8.toInt(), lamp), (150 * max(glow, lamp * 0.6f)).toInt()); c.drawRect(l + h * 0.006f, top, r - h * 0.006f, top + h * 0.005f, p)
+        // On the left, books that stand and one that leans.
+        var x = l + h * 0.09f
+        for ((color, wide, high) in listOf(Triple(0xFF8C3B3B, 0.03f, 0.15f), Triple(0xFFE6DCC8, 0.022f, 0.135f), Triple(0xFF3F5F73, 0.034f, 0.16f), Triple(0xFFC99A3D, 0.02f, 0.125f), Triple(0xFF54705A, 0.028f, 0.145f))) {
+            p.color = lit(color.toInt()); box.set(x, top - h * high, x + h * wide, top); c.drawRoundRect(box, h * 0.004f, h * 0.004f, p); x += h * (wide + 0.004f)
+        }
+        c.save(); c.rotate(-14f, x + h * 0.045f, top); p.color = lit(0xFFD8D2C6.toInt()); box.set(x + h * 0.02f, top - h * 0.135f, x + h * 0.045f, top); c.drawRoundRect(box, h * 0.004f, h * 0.004f, p); c.restore()
+        // And a small bowl.
+        val b = x + h * 0.2f; p.color = lit(0xFFEDE7DC.toInt(), 0.42f); path.reset(); path.moveTo(b - h * 0.05f, top - h * 0.05f); path.quadTo(b - h * 0.04f, top, b - h * 0.018f, top); path.lineTo(b + h * 0.018f, top); path.quadTo(b + h * 0.04f, top, b + h * 0.05f, top - h * 0.05f); path.close(); c.drawPath(path, p)
+        // On the right, a plant in a pot, and a vase.
+        val g = r - h * 0.17f; p.color = lit(0xFF5E8A55.toInt(), 0.36f)
+        for (i in 0 until 7) { c.save(); c.rotate((i - 3) * 23f, g, top - h * 0.07f); path.reset(); path.moveTo(g, top - h * 0.06f); val tall = h * (0.16f - 0.012f * kotlin.math.abs(i - 3)); path.quadTo(g - h * 0.026f, top - h * 0.07f - tall * 0.55f, g, top - h * 0.07f - tall); path.quadTo(g + h * 0.026f, top - h * 0.07f - tall * 0.55f, g, top - h * 0.06f); path.close(); c.drawPath(path, p); c.restore() }
+        p.color = lit(0xFFF0EBE2.toInt(), 0.42f); path.reset(); path.moveTo(g - h * 0.045f, top - h * 0.085f); path.lineTo(g + h * 0.045f, top - h * 0.085f); path.lineTo(g + h * 0.034f, top); path.lineTo(g - h * 0.034f, top); path.close(); c.drawPath(path, p)
+        val v = g - h * 0.17f; p.color = lit(0xFFB0705A.toInt(), 0.36f); box.set(v - h * 0.032f, top - h * 0.085f, v + h * 0.032f, top); c.drawRoundRect(box, h * 0.03f, h * 0.03f, p); c.drawRect(v - h * 0.02f, top - h * 0.02f, v + h * 0.02f, top, p); c.drawRect(v - h * 0.012f, top - h * 0.115f, v + h * 0.012f, top - h * 0.06f, p)
     }
 }
 
