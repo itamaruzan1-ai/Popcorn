@@ -128,9 +128,13 @@ object Stickers {
         val out = ArrayList<Sticker>()
         if (going) out += Sticker(R.drawable.ic_play, "going", "ממשיכים מאיפה שעצרת")
         t.place?.takeIf { it in 1..10 }?.let { out += Sticker(R.drawable.ic_fresh, "rank", if (it == 1) "הכי חם היום" else "מקום $it היום") }
-        Novelty.known(t)?.line?.takeIf { it.isNotEmpty() }?.let { out += Sticker(R.drawable.ic_fresh, "fresh", it.substringBefore("  ·  ")) }
+        Novelty.known(t)?.line?.takeIf { it.isNotEmpty() }?.let {
+            // The flame is the place of today's list alone. What is still to come has a page of a calendar, and a film that comes home a house.
+            val says = it.substringBefore("  ·  ")
+            out += if ("לצפייה בבית" in says) Sticker(R.drawable.ic_home, "home", says) else Sticker(R.drawable.ic_episode_today, "episode_today", says)
+        }
         if (Store.vote(t) == Vote.want) out += Sticker(R.drawable.ic_bookmark, "mine", "שמרת אותו לערב כזה")
-        if (t.israeli) out += Sticker(R.drawable.ic_heart_full, "israeli", "תוצרת הארץ")
+        if (t.israeli) out += Sticker(R.drawable.ic_israeli, "israeli", "תוצרת הארץ")
         if (t.rating >= 8 && t.votes > 1200) out += Sticker(R.drawable.ic_heart_full, "loved", "אחד האהובים שיש")
         // The same title always says the same.
         Taste.common(t.genres).sortedBy { if (it == 18) 1 else 0 }.firstNotNullOfOrNull { said[it] }?.let { (icon, lines) -> out += Sticker(Filter.entries.firstOrNull { it.name == icon }?.icon ?: R.drawable.ic_drama, icon, lines[t.tmdb % lines.size]) }

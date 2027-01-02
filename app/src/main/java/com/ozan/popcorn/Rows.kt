@@ -197,7 +197,12 @@ class ItemsAdapter(private val actions: Actions) : RecyclerView.Adapter<Recycler
     /** Looks again at what was marked meanwhile. */
     fun refresh() = submit(items.map { if (it is Item.Poster) it.copy(seen = it.title.kind.movies && Store.isSeen(it.title)) else it })
     fun reset(new: List<Item>) { items = new; notifyDataSetChanged() }
-    fun submit(new: List<Item>) { val d = DiffUtil.calculateDiff(Diff(items, new) { it.id }, new.firstOrNull() is Item.Cover); items = new; d.dispatchUpdatesTo(this) }
+    fun submit(new: List<Item>) {
+        // The genre that is carried is told as it is: this one moved. Otherwise the focus would think its neighbours did.
+        val to = new.indexOfFirst { it is Item.Cover && it.moving }; val from = if (to < 0) -1 else items.indexOfFirst { it.id == new[to].id }
+        if (from >= 0 && from != to) { items = items.toMutableList().apply { add(to, removeAt(from)) }; notifyItemMoved(from, to) }
+        val d = DiffUtil.calculateDiff(Diff(items, new) { it.id }, false); items = new; d.dispatchUpdatesTo(this)
+    }
 
     override fun getItemCount() = items.size
     override fun getItemViewType(p: Int) = when (val i = items[p]) { is Item.Poster -> if (i.ranked) 1 else if (i.named) 9 else 0; is Item.Tile -> if (i.square) 3 else 2; is Item.Chip -> 4; is Item.Part -> 5; is Item.Wide -> if (i.big) 7 else 6; is Item.Cover -> 8; is Item.Card -> if (i.flat) 11 else 10 }

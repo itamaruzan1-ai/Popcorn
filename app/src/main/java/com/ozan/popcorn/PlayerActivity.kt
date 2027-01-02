@@ -276,7 +276,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val lines = f?.quality ?: v?.let { if (it.width >= 3200) "4K" else if (it.width >= 1800) "1080p" else if (it.width >= 1200) "720p" else null }
         val light = if (v?.sampleMimeType == androidx.media3.common.MimeTypes.VIDEO_DOLBY_VISION) "Dolby Vision" else f?.hdr ?: if (v?.colorInfo?.colorTransfer.let { it == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || it == androidx.media3.common.C.COLOR_TRANSFER_HLG }) "HDR" else null
         val sound = if (a?.sampleMimeType == androidx.media3.common.MimeTypes.AUDIO_E_AC3_JOC) "Atmos" else f?.sound
-        hud.formats(listOfNotNull(lines, light, sound, if (f?.imax == true) "IMAX" else null, if (f?.dub == true) "מדובב" else null)); hud.source(x?.addon, x?.bytes?.let(::weight))
+        hud.formats(listOfNotNull(lines, light, sound, if (f?.imax == true) "IMAX" else null, if (f?.dub == true) Hud.DUB else null)); hud.source(x?.addon, x?.bytes?.let(::weight))
         val w = s.picked; val inner = s.inners.firstOrNull { it.id == s.inner }
         fun tongue(l: String) = if (l.isEmpty() || l == "und") null else Tongue.name(l)
         hud.tongues(if (w?.made == true) "תרגום חכם" else if (w != null) tongue(w.language) ?: "פועל" else if (inner != null) tongue(inner.language) ?: "פועל" else "כבוי", if (s.isDubbed) "עברית" else s.sounds.firstOrNull { it.on }?.let { tongue(it.language) })
@@ -459,13 +459,13 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     }
     private fun part(text: String) = panelList.addView(label(13f, CORN, R.font.rubik_bold).apply { this.text = text; setPadding(dp(12), 0, dp(12), 0) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { setMargins(0, dp(14), 0, dp(6)) })
     /** One choice. `turn`: what right and left do on it. */
-    private fun entry(main: String, small: String? = null, on: Boolean = false, turn: ((Int) -> Unit)? = null, click: () -> Unit) {
+    private fun entry(main: String, small: String? = null, on: Boolean = false, turn: ((Int) -> Unit)? = null, mark: Int? = null, click: () -> Unit) {
         panelList.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; isFocusable = true; isClickable = true; isSelected = on; setPadding(dp(14), dp(9), dp(14), dp(9))
             background = android.graphics.drawable.StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(14).toFloat())); addState(intArrayOf(android.R.attr.state_selected), rounded(0x3DFFFFFF, dp(14).toFloat())); addState(intArrayOf(), rounded(0x14FFFFFF, dp(14).toFloat()))
             }
-            val a = label(16f, CREAM, R.font.rubik_medium, 2).apply { text = if (on) "✓  $main" else main }; addView(a)
+            val a = label(16f, CREAM, R.font.rubik_medium, 2).apply { text = if (on) "✓  $main" else main; if (mark != null) { icon(mark); compoundDrawablePadding = dp(6) } }; addView(a)
             val b = small?.takeIf { it.isNotBlank() }?.let { x -> label(12f, DIM, lines = 3).apply { text = x } }; b?.let { addView(it, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(3) }) }
             setOnFocusChangeListener { _, f -> a.setTextColor(if (f) NIGHT else CREAM); b?.setTextColor(if (f) 0xFF4A4A50.toInt() else DIM); a.ellipsize = TextUtils.TruncateAt.END }
             setOnClickListener { click() }
@@ -526,8 +526,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val s = sitting ?: return
         panel("שמע", true) {
             val unsaid = { t: Inner -> t.language.isEmpty() || t.language == "und" }
-            if (s.isDubbed) entry("דיבוב לעברית", listOfNotNull(s.source?.facts?.quality, s.source?.addon).joinToString(" · "), true) { closePanel() }
-            if (s.isDubbed) entry("חזרה לשמע המקורי") { closeQuietly(); s.playUndubbed() } else s.dubbed?.let { d -> entry("דיבוב לעברית", listOfNotNull(d.facts.quality, d.addon).joinToString(" · ")) { closeQuietly(); s.playDubbed() } }
+            if (s.isDubbed) entry("דיבוב לעברית", listOfNotNull(s.source?.facts?.quality, s.source?.addon).joinToString(" · "), true, mark = R.drawable.ic_dubbing_he) { closePanel() }
+            if (s.isDubbed) entry("חזרה לשמע המקורי") { closeQuietly(); s.playUndubbed() } else s.dubbed?.let { d -> entry("דיבוב לעברית", listOfNotNull(d.facts.quality, d.addon).joinToString(" · "), mark = R.drawable.ic_dubbing_he) { closeQuietly(); s.playDubbed() } }
             // One track that doesn't say its language, in a dubbed file: the line above says it all.
             if (!(s.isDubbed && s.sounds.size == 1 && unsaid(s.sounds[0]))) s.sounds.forEachIndexed { i, t -> entry(if (!unsaid(t)) Tongue.name(t.language) else if (s.sounds.size == 1) "פס הקול של הסרטון" else "פס קול ${i + 1}", t.name, t.on) { s.pick(t, true) } }
             if (s.mayBeForeign) entry("שומעים שפה אחרת?", "מעבר למקור אחר, וזה לא ייבחר שוב לבד") { closeQuietly(); s.heardForeign() }
@@ -608,12 +608,12 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     /** The remote on the phone, and the TV itself, see what plays. */
     private fun tellRemote() {
         val s = sitting ?: return; val m = session ?: return
-        val e = s.episode; val id = "${s.title.key}|${e?.season}:${e?.number}|${s.length.toInt()}"
+        val e = s.episode; val isle = Playing.island(); val id = "${s.title.key}|${e?.season}:${e?.number}|${s.length.toInt()}|$isle"
         if (id != told) {
             told = id
             m.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, s.title.name).putString(MediaMetadata.METADATA_KEY_ARTIST, e?.let { "S${it.season}E${it.number}" } ?: s.title.year?.toString() ?: "")
                 // The third line of its description, which is all that the remote can read from outside.
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, "tmdb:${s.title.kind.id}:${s.title.tmdb}")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, "tmdb:${s.title.kind.id}:${s.title.tmdb}" + if (isle == null) "" else " island=$isle")
                 .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "${s.title.kind.id}:${s.title.tmdb}").putLong(MediaMetadata.METADATA_KEY_DURATION, (s.length * 1000).toLong()).build())
         }
         val st = if (s.stage != Stage.ON) PlaybackState.STATE_CONNECTING else if (s.paused) PlaybackState.STATE_PAUSED else if (s.waiting) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PLAYING

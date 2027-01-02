@@ -205,7 +205,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
     private fun drop() { if (moving == null) return; moving = null; build() }
     override fun arrow(key: Int): Boolean {
         val f = moving ?: return false; val l = Filter.order.toMutableList(); val at = l.indexOf(f); val to = at + if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT) 1 else -1
-        if (to in l.indices) { l.removeAt(at); l.add(to, f); Filter.order = l; build(); grid.post { adapter.place("filters", to) } }
+        if (to in l.indices) { l.removeAt(at); l.add(to, f); Filter.order = l; build() }
         return true
     }
     override fun focus(item: Item) { if (moving != null && !item.id.startsWith("filter:")) drop() }
@@ -609,7 +609,12 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
             val minutes = d.optInt("runtime")
             val full = d.optJSONArray("genres")?.objects()?.map { it.optInt("id") }?.let { t.copy(genres = it, rating = d.optDouble("vote_average", t.rating), votes = d.optInt("vote_count", t.votes)) } ?: t
             meta.text = full.facts(if (minutes > 0) (if (minutes >= 60) "${minutes / 60} שע׳ ${minutes % 60} דק׳" else "$minutes דק׳") else null,
-                when (seasons.size) { 0 -> null; 1 -> "עונה אחת"; else -> "${seasons.size} עונות" }) + if (Prefs.rule(t) == SourceRule.dub) " · בדיבוב עברי" else ""
+                when (seasons.size) { 0 -> null; 1 -> "עונה אחת"; else -> "${seasons.size} עונות" }) .let { said ->
+                if (Prefs.rule(t) != SourceRule.dub) said else android.text.SpannableStringBuilder("$said  ·  ").apply {
+                    val at = length; append("\u00A0 דיבוב עברי"); val i = a.getDrawable(R.drawable.ic_dubbing_he)!!.mutate().apply { setTint(meta.currentTextColor); setBounds(0, 0, a.dp(15), a.dp(15)) }
+                    setSpan(android.text.style.ImageSpan(i, if (android.os.Build.VERSION.SDK_INT >= 29) 2 else 1), at, at + 1, 0)
+                }
+            }
             findTrailer(d)
             build()
             launch { alike = withContext(Dispatchers.IO) { Discovery.alike(full, d) }; build() }
