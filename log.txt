@@ -1,0 +1,45 @@
+01-02 20:52:55.500  3143  3242 I Popcorn : home row: 0 cards, 0 were there
+01-02 20:53:02.495  3143  3228 I Popcorn : found 8.8 vCe5xC0D5mg 119s 2027 טריילרים לסרטים חדשים אידיבי: האויב שבפנים: פרק הסיום - טריילר מתורגם HD - מילה ג'ובוביץ', אלי לארטר
+01-02 20:53:02.495  3143  3228 I Popcorn : found 5.64 eu0qNOhWueo 144s 2027 Netflix Israel: האויב שבפנים: אפלה אינסופית | טריילר רשמי | Netflix
+01-02 20:53:02.495  3143  3228 I Popcorn : found 4.4 QYOlRXeUrLY 143s 2027 סרט סרט - חדשות הקולנוע: האויב שבפנים: הגמול Resident Evil- Retribution- טריילר מלא
+01-02 20:53:02.495  3143  3228 I Popcorn : found 2.08 fk-5tKqQQIY 144s 2027 סרט סרט - חדשות הקולנוע: טריילר רשמי חדש - האויב שבפנים: פרק הסיום
+01-02 20:53:12.572  3143  3143 I Popcorn : teaser: state 3
+01-02 20:53:22.009  3143  3214 I Popcorn : found 4.0 czZrkHmZOsQ 131s 2027 MarvelIsrael: הנוקמים: עלייתו של ד"ר דום | טריילר חדש | 17.12 בקולנוע | Avengers: Doomsday
+01-02 20:53:22.009  3143  3214 I Popcorn : found 3.88 oXZ8kFXhk5U 146s 2027 MarvelIsrael: הנוקמים: עלייתו של ד"ר דום | טריילר | 17.12 בקולנוע | Avengers: Doomsday
+01-02 20:53:22.009  3143  3214 I Popcorn : found 2.76 Dz0ximNnMCo 199s 2027 MarvelIsrael: הנוקמים: עלייתו של ד"ר דום | טריילר חדש | 16.2 בקולנוע
+01-02 20:53:22.009  3143  3214 I Popcorn : found 2.64 -K9ESxiQbyM 64s 2027 MarvelIsrael: הנוקמים: עלייתו של ד״ר דום | טריילר 4 | דצמבר 2026 בקולנוע
+01-02 20:53:40.888  3143  3143 I Popcorn : teaser: state 3
+01-02 20:53:46.332  3143  3203 I Popcorn : found 4.0 w0RCKylPyxs 72s 2027 Searchlight Pics Israel: סוס פרא תשע | טריילר | 5.11.26 בקולנוע | Wild Horse Nine
+01-02 20:53:46.332  3143  3203 I Popcorn : found 3.2800000000000002 zWATRKdFGxA 145s 2027 Searchlight Pics Israel: סוס פרא תשע | טריילר | 5.11 בקולנוע | Wild Horse Nine
+01-02 20:53:48.607  3143  3143 I Popcorn : teaser: state 3
+01-02 20:53:51.639  3143  3143 I Popcorn : teaser: wall
+01-02 20:53:58.005  3143  3143 I Popcorn : teaser: state 3
+01-02 20:54:01.012  3143  3143 I Popcorn : teaser: wall
+01-02 20:54:11.131  3847  3941 I Popcorn : home row: 0 cards, 0 were there
+01-02 20:54:17.822  3847  3847 I Popcorn : teaser: state 3
+01-02 20:54:21.890  3847  3847 I Popcorn : teaser: wall
+01-02 20:54:29.683  3847  3847 I Popcorn : teaser: state 3
+01-02 20:54:40.102  4213  4261 I Popcorn : home row: 0 cards, 0 were there
+01-02 20:54:43.252  4213  4277 I Popcorn : found 3.76 yFkMSC2kibM 288s 2027 הפרינג' באר שבע - תאטרון פורץ דרך : אהבה זה כל הסיפור   טריילר ארוך   תקציר
+01-02 20:54:46.193  4213  4213 I Popcorn : teaser: state 3
+01-02 20:54:50.143  4213  4213 I Popcorn : teaser: wall
+01-02 20:55:06.345  4213  4213 I Popcorn : teaser: state 3
+01-02 20:55:32.507  4871  4983 I Popcorn : home row: 0 cards, 0 were there
+01-02 20:55:35.016  4871  5028 I Popcorn : found 10.0 zC5tD-x0_9k 150s 2027 טריילרים לסרטים חדשים אידיבי: מטריקס (1999) - טריילר מתורגם רשמי לכבוד חזרת הסרט הראשון לקולנוע 2021 - קיאנו ריבס, לורנס פישבורן
+01-02 20:55:35.017  4871  5028 I Popcorn : found 7.84 MHKLJ5Wpy1c 170s 2027 Tulip Entertainment: מטריקס התחייה | טריילר שני מתורגם | 23.12 בקולנוע | Matrix Resurrection
+01-02 20:56:09.210  5220  5276 I Popcorn : found 11.0 7oxRyoob1ic 211s 2027 Tulip Entertainment: מרשעת | טריילר ראשון רשמי מתורגם | נובמבר בקולנוע | Wicked
+01-02 20:56:09.210  5220  5276 I Popcorn : found 10.88 3lmHTS6CCE8 149s 2027 Tulip Entertainment: מרשעת | טריילר שני מתורגם | 21.11 נובמבר בקולנוע | Wicked
+01-02 20:56:09.210  5220  5276 I Popcorn : found 10.76 UhJrkiRdvos 165s 2027 Tulip Entertainment: מרשעת: חלק 2 | טריילר רשמי ראשון מתורגם | נובמבר בקולנוע | Wicked for good
+01-02 20:56:09.210  5220  5276 I Popcorn : found 10.64 Hldk5RzqI9A 184s 2027 Tulip Entertainment: מרשעת: חלק 2 | טריילר רשמי מדובב | נובמבר בקולנוע | Wicked Gor Good
+01-02 20:56:09.308  5220  5276 I Popcorn : home row: 0 cards, 0 were there
+01-02 20:56:26.258  5320  5362 I Popcorn : home row: 0 cards, 0 were there
+01-02 20:56:29.285  5320  5372 I Popcorn : found 6.64 kmc6COhb0Yo 201s 2027 PATHTV: פרויקט "הייל מרי" | טריילר עם כתוביות בספרדית (2026)
+01-02 20:56:29.285  5320  5372 I Popcorn : found 5.0 iSAIUZ4piTo 169s 2027 סרט סרט - חדשות הקולנוע: צפו בטריילר החדש לסרט ״פרויקט הייל מרי״ | Project Hail Mary | 19.3.26 | בקולנוע
+01-02 20:56:29.285  5320  5372 I Popcorn : found 4.76 1hf5BpFSlCM 148s 2027 סרט סרט - חדשות הקולנוע: Project Hail Mary  | 19.3 בקולנוע | טריילר חדש לסרט ״פרויקט הייל מרי״
+01-02 20:56:29.285  5320  5372 I Popcorn : found 0.8399999999999999 Wim82VBrwrw 185s 2027 Moviefone: פרויקט הייל מרי | טריילר רשמי 2 | ריאן גוסלינג, סנדרה הולר
+01-02 20:56:31.538  5320  5320 I Popcorn : teaser: state 3
+01-02 20:56:35.116  5320  5320 I Popcorn : teaser: wall
+01-02 20:56:39.778  5320  5355 I Popcorn : found 10.64 GBHAHnOBFhw 113s 2027 טריילרים זאת אומנות: בין כוכבים טריילר רשמי מתורגם Interstellar
+01-02 20:56:39.778  5320  5355 I Popcorn : found 8.52 P960is8CPgw 141s 2027 בא לי סרט: טריילר חדש מתורגם לסרט בין כוכבים Interstellar
+01-02 20:56:39.778  5320  5355 I Popcorn : found 5.88 IIkP10vwxV8 154s 2027 טריילרים זאת אומנות: בין כוכבים טריילר רשמי
+01-02 20:56:39.778  5320  5355 I Popcorn : found 5.4 xzCtvAFTRU8 140s 2027 טריילרים זאת אומנות: בין כוכבים טריילר שני

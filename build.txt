@@ -1,0 +1,83 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.10.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:mergeReleaseNativeLibs
+> Task :app:buildKotlinToolingMetadata
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libffmpegJNI.so.
+
+> Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:generateReleaseBuildConfig
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:generateReleaseResValues
+> Task :app:checkReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:generateReleaseResources
+> Task :app:packageReleaseResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:parseReleaseLocalResources
+> Task :app:extractDeepLinksRelease
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:javaPreCompileRelease
+> Task :app:mergeReleaseArtProfile
+> Task :app:extractProguardFiles
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:processReleaseManifestForPackage
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:mergeReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:collectReleaseDependencies
+> Task :app:compressReleaseAssets
+> Task :app:sdkReleaseDependencyData
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:mergeReleaseResources
+> Task :app:processReleaseResources
+> Task :app:convertLinkedResourcesToProtoRelease
+> Task :app:compileReleaseKotlin
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Ambience.kt:263:28 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Link.kt:131:33 Condition is always 'false'.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/OutlineNumber.kt:30:21 'fun computeBounds(p0: RectF, p1: Boolean): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/OutlineNumber.kt:34:19 'fun computeBounds(p0: RectF, p1: Boolean): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/PlayerActivity.kt:255:127 'field scaledDensity: Float' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/PlayerSitting.kt:791:87 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/PlayerSitting.kt:794:65 This declaration needs opt-in. Its usage should be marked with '@kotlinx.coroutines.ExperimentalCoroutinesApi' or '@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)'
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Screens.kt:460:76 'static field SHOW_FORCED: Int' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Setup.kt:255:139 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Trailer.kt:203:20 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Trailer.kt:215:11 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Voice.kt:75:67 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Popcorn/Popcorn/app/src/main/java/com/ozan/popcorn/Voice.kt:102:67 'fun onBackPressed(): Unit' is deprecated. Deprecated in Java.
+
+> Task :app:compileReleaseJavaWithJavac
+> Task :app:mergeReleaseGeneratedProguardFiles
+> Task :app:processReleaseJavaRes
+> Task :app:expandReleaseArtProfileWildcards
+> Task :app:mergeReleaseJavaResource
+> Task :app:minifyReleaseWithR8
+> Task :app:compileReleaseArtProfile
+> Task :app:shrinkReleaseRes
+> Task :app:convertShrunkResourcesToBinaryRelease
+> Task :app:optimizeReleaseResources
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run-1798922944901.json
+
+BUILD SUCCESSFUL in 2m 8s
+47 actionable tasks: 47 executed
+total 49916
+drwxr-xr-x 3 runner runner     4096 Jan  2 20:51 .
+drwxr-xr-x 3 runner runner     4096 Jan  2 20:51 ..
+-rw-r--r-- 1 runner runner 51096189 Jan  2 20:51 app-release.apk
+drwxr-xr-x 4 runner runner     4096 Jan  2 20:51 baselineProfiles
+-rw-r--r-- 1 runner runner      708 Jan  2 20:51 output-metadata.json
