@@ -155,7 +155,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 show = { sample.face(); sample.text = "לא חשבתי שנגיע עד לכאן."; sample.textSize = 25f * Prefs.size / 100; sample.visibility = if (Prefs.language.isEmpty()) View.INVISIBLE else View.VISIBLE }; show?.invoke()
                 val all = ArrayList<TextView>(); fun mark() = all.forEachIndexed { i, v -> v.isSelected = i == Prefs.look }
                 chips = LinearLayout(a).apply {
-                    clipChildren = false
+                    clipChildren = false; isBaselineAligned = false
                     Prefs.looks.forEachIndexed { i, n -> addView(a.pill(n) { Prefs.wear(i); mark(); show?.invoke(); made.forEach { it.second() } }.also { all += it; made += it to {} }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { if (i > 0) marginStart = dp(8) }) }
                 }; mark()
                 pane.addView(chips, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(6); bottomMargin = a.dp(4) })
@@ -179,7 +179,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 fun run(aloud: Boolean) {
                     hands.removeCallbacksAndMessages(null); val k = kettle ?: KettleView(a).also { kettle = it; box.addView(it, 0, FrameLayout.LayoutParams(MATCH, a.dp(330), Gravity.TOP).apply { topMargin = -a.dp(36) }) }
                     k.aloud = aloud; k.again(); k.boil(true)
-                    if (aloud) { hands.postDelayed({ if (k.isAttachedToWindow) k.open() }, 5200); hands.postDelayed({ if (k.isAttachedToWindow) run(false) }, 8200) }
+                    if (aloud) { hands.postDelayed({ if (k.isAttachedToWindow) k.open() }, 5200); hands.postDelayed({ if (k.isAttachedToWindow) run(false) }, 6900) }
                 }
                 show = { run(false) }; run(false)
                 // To see it to its end, and to hear it.

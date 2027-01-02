@@ -71,9 +71,9 @@ class RoomView(c: Context) : View(c) {
         val a = shots.getOrNull(n % max(1, shots.size)); val b = shots.getOrNull((n + 1) % max(1, shots.size))
         val want = if (scene && a != null && b != null) ColorUtils.blendARGB(a.tint, b.tint, k) else film; val light = if (scene && a != null && b != null) 0.62f + 0.38f * (a.light + (b.light - a.light) * k) else 0.8f
         lamp += ((if (on) 0f else 1f) - lamp) * step; glow += ((if (!on) 0f else light * (if (soft) 0.45f else 1f)) - glow) * step; tint = ColorUtils.blendARGB(tint, want, step)
-        val w = width.toFloat(); val h = height.toFloat(); val high = w * 512 / 1600; box.set(0f, (h - high) / 2, w, (h + high) / 2)
-        c.drawColor(Color.BLACK); lay(c, white, 0xFFFFFFFF.toInt(), 0.035f + 0.965f * lamp); lay(c, colour, tint, glow); lay(c, colour, ColorUtils.blendARGB(tint, Color.WHITE, 0.6f), glow * 0.16f)
-        tv.set(box.left + w * 0.35478f, box.top + high * 0.17991f, box.left + w * 0.64522f, box.top + high * 0.69044f)
+        val w = width.toFloat(); val h = height.toFloat(); val long = max(w, h * 1600 / 512); val high = long * 512 / 1600; box.set((w - long) / 2, (h - high) / 2, (w + long) / 2, (h + high) / 2)
+        c.drawColor(Color.BLACK); lay(c, white, 0xFFFFFFFF.toInt(), 0.06f + 0.94f * lamp); lay(c, colour, tint, glow); lay(c, colour, ColorUtils.blendARGB(tint, Color.WHITE, 0.6f), glow * 0.16f)
+        tv.set(box.left + long * 0.35478f, box.top + high * 0.17991f, box.left + long * 0.64522f, box.top + high * 0.69044f)
         c.save(); c.clipRect(tv); if (a != null) { picture(c, a.picture, 1f); if (b != null && k > 0) picture(c, b.picture, k) }; c.restore()
         if (isShown) postInvalidateOnAnimation()
     }
