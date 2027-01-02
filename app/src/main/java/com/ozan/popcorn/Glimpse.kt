@@ -40,10 +40,11 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
     /** A picture that doesn't come must not stop all the others: then the file is opened anew, or the next one. */
     private val late = Runnable { if (player != null && busy) { val s = file; Log.i("Popcorn", "glimpse: nothing for $asked, scouting $scouting, ready $ready"); if (files.isEmpty() && s != null && again < 3) { again++; files = listOf(s) }; if (want == null && looking) want = latest; next() } }
     private var again = 0
-    private fun begun() { busy = true; stage.removeCallbacks(late); stage.postDelayed(late, if (ready) 7000 else 16_000) }
+    private var turn = 0
+    private fun begun() { busy = true; turn++; stage.removeCallbacks(late); stage.postDelayed(late, if (ready) 7000 else 16_000) }
 
     fun begin(sources: List<Source>, long: Double) {
-        if (player != null || sources.isEmpty()) return
+        if (player != null || sources.isEmpty() || again >= 3) return
         files = sources; length = long; next()
     }
     private fun next() {
@@ -61,7 +62,7 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
                 if (player !== p || state != Player.STATE_READY) return
                 // A message in place of the film, or another cut of it: the moments wouldn't be the same.
                 if (!ready) { if (abs(p.duration / 1000.0 - length) > 2.5 && files.isNotEmpty()) return next(); ready = true }
-                g.postDelayed({ if (player === p) arrived() }, 50)
+                val n = turn; g.postDelayed({ if (player === p && n == turn) arrived() }, 50)
             }
             override fun onVideoSizeChanged(v: VideoSize) { if (v.width > 0 && v.height > 0) g.layoutParams = g.layoutParams.apply { height = (c.dp(224) * v.height / (v.width * v.pixelWidthHeightRatio)).toInt().coerceIn(c.dp(60), c.dp(224)) } }
             override fun onPlayerError(e: PlaybackException) { if (player === p) next() }
@@ -108,5 +109,5 @@ class Glimpse(private val c: Context, private val stage: ViewGroup, private val 
         want = null; begun(); asked = to; p.seekTo((to * 1000).toLong())
     }
     private fun stop() { stage.removeCallbacks(late); player?.release(); player = null; glass?.let { stage.removeView(it) }; glass = null; busy = false; ready = false; scouting = false; file = null }
-    fun close() { files = emptyList(); stop(); kept.clear(); want = null }
+    fun close() { files = emptyList(); stop(); kept.clear(); want = null; again = 0 }
 }
