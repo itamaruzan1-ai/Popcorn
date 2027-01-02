@@ -35,15 +35,18 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             if (then != null && Addons.usable.isNotEmpty()) PlayerActivity.open(a, Order(then, episode))
         }
         Link.changed = { build() }
+        if (Ambience.on && Ambience.found.isEmpty()) { Ambience.news = ::quietly; Ambience.look() }
         build()
     }
-    override fun back(): Boolean { if (meeting && Link.phone != null) { meeting = false; build(); return true }; Link.closeMeeting(); Link.met = null; Link.changed = null; return false }
+    override fun back(): Boolean { if (meeting && Link.phone != null) { meeting = false; build(); return true }; Link.closeMeeting(); Link.met = null; Link.changed = null; Ambience.news = null; return false }
 
     private fun text(s: String, size: Float, color: Int = CREAM, font: Int = R.font.rubik_regular, top: Int = 0) =
         body.addView(a.label(size, color, font, 4).apply { text = s; setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(a.dp(760), WRAP).apply { topMargin = a.dp(top) })
     private fun keys(vararg l: TextView) = body.addView(LinearLayout(a).apply { clipChildren = false; l.forEach { addView(it, LinearLayout.LayoutParams(WRAP, dp(40)).apply { marginEnd = dp(10) }) } }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(12) })
     private fun choice(name: String, key: String, usual: Boolean, also: () -> Unit = {}) = a.pill("$name: ${if (Prefs.flag(key, usual)) "כן" else "לא"}") { Prefs.put(key, !Prefs.flag(key, usual)); also(); build(name) }
 
+    /** Written anew, and whoever stands on a key goes on standing there. */
+    private fun quietly() = build((body.findFocus() as? TextView)?.text?.toString()?.substringBefore(':'))
     private fun build(focus: String? = null) {
         body.removeAllViews()
         if (meeting) {
@@ -73,6 +76,13 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 a.pill("גופן כתוביות: ${Prefs.faceName}") { Prefs.put("wordsLook", Prefs.nextFace); build("גופן כתוביות") }, choice("לתרגם לבד כשאין עברית", "autoTranslate", false))
             body.addView(WordsView(a).apply { text = "ככה ייראו הכתוביות בסרט"; textSize = 25f * Prefs.size / 100 }, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = a.dp(8) })
             keys(a.pill("אנימציית הפופקורן: ${if (Bag.chosen) "מיקרוגל" else "סיר"}") { Prefs.put("popcornShow", if (Bag.chosen) "pot" else "bag"); build("אנימציית הפופקורן") }, choice("צלילי פצפוץ", "popSound", true))
+            text("מצב אווירה", 18f, CREAM, R.font.rubik_bold, 18)
+            text("האור בחדר הולך אחרי הסרט, ובסוף חוזר למה שהיה.", 14f, DIM, top = 2)
+            keys(choice("מצב אווירה", "moodLight", false) { if (Ambience.on) { Ambience.news = ::quietly; Ambience.look() } else Ambience.leaves() }, *(if (!Ambience.on) emptyArray() else arrayOf(
+                a.pill("האור: ${if (Ambience.scene) "לפי הסצנה" else "סרט, קבוע"}") { Prefs.put("moodKind", if (Ambience.scene) "film" else "scene"); Prefs.put("moodHeavy", false); build("האור") },
+                a.pill("עוצמה: ${if (Prefs.flag("moodSoft", false)) "עדינה" else "רגילה"}") { Prefs.put("moodSoft", !Prefs.flag("moodSoft", false)); build("עוצמה") },
+                a.pill("לנסות עכשיו") { Ambience.test(); Toast.makeText(a, "האור משתנה לכמה שניות וחוזר", Toast.LENGTH_SHORT).show() })))
+            if (Ambience.on) text(Ambience.found.ifEmpty { "מחפש את האורות ברשת…" } + if (Prefs.flag("moodHeavy", false)) ". לפי הסצנה הכביד על הסטרימר, ולכן האור קבוע" else "", 14f, DIM, top = 6)
             keys(a.pill("סנכרון קול ותמונה", R.drawable.ic_sound) { a.push(SyncScreen(a)) }, choice("המשך צפייה במסך הבית", "homeShelf", true) { HomeRow.soon(0) }, choice("התאמת קצב התמונה לסרט", "matchRate", false), choice("תעדוף מקורות חכם", "smartSources", true))
         }
         text("פופקורן · גרסה ${ltr(BuildConfig.VERSION_NAME)}", 13f, DIM, top = 16)

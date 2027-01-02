@@ -123,6 +123,9 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     private lateinit var scene: FrameLayout
     private lateinit var cells: List<ImageView>; private lateinit var strip: FrameLayout; private lateinit var veil: View
     private lateinit var glimpse: Glimpse
+    private val eyes by lazy { Eyes(this, scope, { screen.videoSurfaceView as? android.view.SurfaceView }, { sitting?.player }) }
+    private var lit: Pair<Int, Int>? = null
+    private val calm = Runnable { if (sitting?.paused == true && goal == null) { eyes.shut(); Ambience.paused() } }
     private lateinit var ways: LinearLayout
     private lateinit var bar: TimeBar
     private lateinit var past: TextView
@@ -188,6 +191,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     }
 
     private fun begin(o: Order) {
+        Ambience.another(); eyes.shut()
         sitting?.close(); passedSoon = false; goal = null; painted = ""
         words.text = ""; hideKeys(); closePanel()
         val t = o.title
@@ -303,6 +307,9 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             Stage.TROUBLE -> { uncover(false); tell(false, s.trouble, true); low = View.VISIBLE; ways.getChildAt(1).visibility = if (s.sources.isEmpty()) View.GONE else View.VISIBLE; if (panel.visibility != View.VISIBLE) ways.getChildAt(0).requestFocus() }
             Stage.ON -> { uncover(true); beat() }
         }
+        // The light of the room. A short stop, as of a jump, isn't a pause.
+        if (s.episode?.let { it.season to it.number } != lit) { lit = s.episode?.let { it.season to it.number }; Ambience.another() }
+        hands.removeCallbacks(calm); if (s.stage == Stage.ON) { if (s.paused) hands.postDelayed(calm, 900) else { Ambience.plays(); eyes.open() } } else eyes.shut()
         if (redraw != null && panel.visibility == View.VISIBLE && live) refill()
         tellRemote()
     }
@@ -644,6 +651,6 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     override fun onDestroy() {
         super.onDestroy()
         if (Playing.now === this) Playing.now = null
-        hands.removeCallbacksAndMessages(null); scope.cancel(); glimpse.close(); sitting?.close(); sitting = null; session?.release(); HomeRow.soon()
+        hands.removeCallbacksAndMessages(null); Ambience.leaves(); eyes.close(); scope.cancel(); glimpse.close(); sitting?.close(); sitting = null; session?.release(); HomeRow.soon()
     }
 }
