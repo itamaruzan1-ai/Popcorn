@@ -150,7 +150,9 @@ object Discovery {
     private val rankings = listOf("top10", "apple", "hbo", "netflix", "disney", "prime", "paramount", "hulu", "peacock", "mgm")
 
     /** A shelf of a service, then one of discovery, in turns: two services never stand one after the other. */
-    private fun arranged(l: List<Rail>): List<Rail> {
+    private fun arranged(all: List<Rail>): List<Rail> {
+        // Also what was kept from before.
+        val l = all.map { r -> if (r.items.none { it.unwanted }) r else r.copy(items = r.items.filter { !it.unwanted }) }.filter { it.items.size >= 3 }
         val hot = l.filter { it.shelf == "hot" }
         val services = ArrayDeque(l.filter { it.shelf in rankings }.sortedBy { rankings.indexOf(it.shelf) })
         val others = ArrayDeque(l.filter { it.shelf != "hot" && it.shelf !in rankings }.sortedBy { Catalog.order.indexOf(it.shelf) })

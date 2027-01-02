@@ -19,7 +19,9 @@ data class Title(
 ) {
     val key get() = "${kind.id}:$tmdb"
     /** Suggested here at all? Not what has no name that can be read here, and not what is watched only in China. The search still finds them. */
-    val close get() = israeli || hebrew.containsMatchIn(name) || (name.none { it.isLetter() && !latin.matches(it.toString()) } && (language !in setOf("zh", "cn") || votes >= 500))
+    val close get() = !unwanted && (israeli || hebrew.containsMatchIn(name) || (name.none { it.isLetter() && !latin.matches(it.toString()) } && (language !in setOf("zh", "cn") || votes >= 500)))
+    /** A series from the far east, which the owner doesn't want to be offered. Animation stays, and so does what he looks for by name. */
+    val unwanted get() = !kind.movies && !israeli && 16 !in genres && language in setOf("ko", "zh", "cn", "ja", "th", "vi", "tl", "id", "ms") && Prefs.flag("noFarEast", true)
     /** Pulled toward the average when only a few people voted. */
     val quality get() = (votes * rating + 300 * 6.4) / (votes + 300)
 
