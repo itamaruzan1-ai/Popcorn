@@ -305,7 +305,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         if (s.stage != Stage.ON) return
         val t = goal ?: s.time
         hud.bar.let { it.length = s.length; it.time = s.time; it.ready = s.buffered; it.goal = goal }
-        val now = clock(t); if (now != painted) { painted = now; hud.times(now, if (s.length > 0) clock(s.length - t) else ""); hud.reel.stamp = now; hud.reel.invalidate() }
+        val now = clock(t); if (now != painted) { painted = now; hud.times(now, if (s.length > 0) clock(s.length - t) else "", s.length); hud.reel.stamp = now; hud.reel.invalidate() }
         if (hud.shown) {
             hud.bar.invalidate(); tellSource(s); glow()
             // Later and later while it stands.

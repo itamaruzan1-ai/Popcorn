@@ -52,9 +52,11 @@ object Tmdb {
         body?.let { runCatching { JSONObject(it) }.getOrNull() }
     }
 
+    /** The pages of anime and of the dubbed ones, where it belongs. */
+    private val drawn = listOf("with_keywords=210024", "with_genres=16&with_companies", "with_genres=16&with_networks")
     suspend fun list(path: String, kind: Kind? = null): List<Title> =
         get(path + (if ('?' in path) "&" else "?") + "language=he-IL")?.optJSONArray("results")?.objects()?.mapNotNull { Title.of(it, kind) }
-            ?.filter { path.startsWith("/search") || it.close } ?: emptyList()
+            ?.filter { path.startsWith("/search") || it.close && (!it.unwanted || it.anime && drawn.any { q -> q in path }) } ?: emptyList()
 
     suspend fun discover(kind: Kind, query: String, page: Int = 1): List<Title> =
         list("/discover/${kind.tmdb}?include_adult=false&page=$page&" + query.replace("|", "%7C"), kind)

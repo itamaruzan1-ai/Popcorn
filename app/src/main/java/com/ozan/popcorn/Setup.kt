@@ -137,7 +137,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             Part.HOME -> {
                 flag("טריילר שמתנגן לבד", "כשנשארים רגע על סרט", "teasers", true)
                 flag("קול בטריילר", null, "teaserSound", true)
-                flag("בלי סדרות מהמזרח הרחוק", "קוריאניות, סיניות ויפניות. אנימה נשארת, ובחיפוש הכול נמצא", "noFarEast", true)
+                flag("בלי אנימה וסדרות מהמזרח הרחוק", "להיטים עולמיים נשארים. אנימה רק בעמוד הז׳אנר שלה, ובחיפוש הכול נמצא", "noFarEast", true)
                 pick("סדר הז׳אנרים", "במסך הבית: לחיצה ארוכה על ז׳אנר, ואז ימינה ושמאלה. כאן חוזרים לסדר הרגיל", { if (Prefs.text("genreOrder", "").isEmpty()) "רגיל" else "שלי" }) { Filter.order = Filter.entries.toList() }
                 flag("המשך צפייה במסך הראשי של הסטרימר", "שורה של פופקורן מחוץ לאפליקציה", "homeShelf", true) { HomeRow.soon(0) }
             }
@@ -146,6 +146,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 flag("כפתור דילוג על הפתיח", null, "skipIntro", true)
                 flag("התאמת קצב התמונה לסרט", "המסך מחשיך לרגע בהתחלה", "matchRate", false)
                 pick("משך קפיצה", null, { "${Prefs.jump} שניות" }) { turn("jump", Prefs.jump, listOf(5, 10, 15, 30)) }
+                pick("סנכרון בטריילרים", "נפרד מהסרטים, כי הנגן של YouTube עובד אחרת", { Prefs.number("voiceClip", Voice.SAME).let { if (it == Voice.SAME) "כמו בסרטים" else if (it == 0) "בלי תיקון" else "$it אלפיות" } }) { turn("voiceClip", Prefs.number("voiceClip", Voice.SAME), listOf(Voice.SAME, 0, 100, 150, 200, 250, 300, 350, 400, 500, 600)) }
                 pick("סנכרון קול ותמונה", null, { Voice.said(Voice.of(false)) }) { a.push(SyncScreen(a)) }
             }
             Part.SOUND -> flag("תמיד בשמע המקורי", "לא לבחור לבד קובץ בשפה אחרת. דיבוב לעברית בוחרים בנגן, תחת שמע", "originalSound", true)

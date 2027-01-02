@@ -42,9 +42,9 @@ class TimeBar(c: Context) : View(c) {
         // The line reaches both ends, so that the times stand equally near on either side. The knob may go over them.
         val d = resources.displayMetrics.density; val h = (2.6f + 1.9f * lit) * d; val y = height / 2f; val w = width.toFloat()
         fun bar(to: Double, color: Int) { p.color = color; if (to > 0) c.drawRoundRect(0f, y - h / 2, (w * to.coerceIn(0.0, 1.0)).toFloat().coerceAtLeast(h), y + h / 2, h / 2, h / 2, p) }
-        bar(1.0, 0x52FFFFFF)
+        bar(1.0, 0x6EFFFFFF)
         if (length <= 0) return
-        bar(ready / length, 0x94FFFFFF.toInt()); val at = (goal ?: time) / length
+        bar(ready / length, 0xB0FFFFFF.toInt()); val at = (goal ?: time) / length
         bar(at, RED)
         // While it is pulled the picture above tells more than the knob.
         if (lit > 0) { p.color = Color.WHITE; c.drawCircle((w * at.coerceIn(0.0, 1.0)).toFloat(), y, (if (goal == null) 6.5f else 5.5f) * d * lit, p) }
@@ -109,6 +109,8 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
     private val marks = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
     private val from = c.label(12f, 0xA6FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }; private val weight = c.label(12f, 0xA6FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }; private val dot = c.label(12f, 0xA6FFFFFF.toInt(), R.font.rubik_medium).apply { soft(); text = "·" }
     private val disk = ImageView(c).apply { setImageResource(R.drawable.ic_disk); imageTintList = ColorStateList.valueOf(0xA6FFFFFF.toInt()) }
+    /** All of it in one line, where the file has nothing but its size in lines to tell. */
+    private val plain = c.label(14f, 0xD9FFFFFF.toInt(), R.font.rubik_medium).apply { soft(); visibility = GONE }
     private val tech = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
     private val who = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; alpha = 0f }
     private val shade = Shade(c).apply { alpha = 0f }
@@ -116,9 +118,9 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
 
     val bar = TimeBar(c); val reel = Reel(c, picture).apply { alpha = 0f; visibility = GONE }
     // Every digit is equally wide, so nothing trembles while the film runs.
-    private fun digits() = context.label(15.7f, Color.WHITE, R.font.rubik_medium).apply { soft(); textDirection = TEXT_DIRECTION_LTR; fontFeatureSettings = "tnum" }
+    private fun digits() = context.label(15.7f, Color.WHITE, R.font.rubik_regular).apply { soft(); textDirection = TEXT_DIRECTION_LTR; fontFeatureSettings = "tnum" }
     private val past = digits(); private val ahead = digits()
-    private val clock = c.label(13.75f, 0xB3FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }
+    private val clock = c.label(13.75f, 0xE6FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }
     private val tip = c.label(13f, Color.WHITE, R.font.rubik_medium).apply { soft(); alpha = 0f }
     private val play = ImageView(c).apply {
         isFocusable = true; isClickable = true; scaleType = ImageView.ScaleType.CENTER_INSIDE; setPadding(dp(12), dp(12), dp(12), dp(12)); outlineProvider = null
@@ -188,7 +190,7 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
             gravity = Gravity.CENTER; isFocusable = true; isClickable = true; contentDescription = what ?: "מצב אווירה"; val h = dp(15).toFloat()
             background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, h)); addState(intArrayOf(), rounded(0x2EFFFFFF, h, dp(1), 0x38FFFFFF)) }
             addView(sign, LayoutParams(dp(if (what == null) 18 else 16), dp(if (what == null) 18 else 16)))
-            if (first != null) { setPadding(dp(14), 0, dp(14), 0); addView(first, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) }); addView(line, LayoutParams(dp(1), dp(13)).apply { marginStart = dp(10); marginEnd = dp(10) }); addView(second) }
+            if (first != null) { setPadding(dp(11), 0, dp(11), 0); addView(first, LayoutParams(WRAP, WRAP).apply { marginStart = dp(6) }); addView(line, LayoutParams(dp(1), dp(13)).apply { marginStart = dp(8); marginEnd = dp(8) }); addView(second) }
             setOnClickListener { click() }
             setOnFocusChangeListener { v, on ->
                 if (on) below = v; val k = if (on) 1.06f else 1f; v.animate().scaleX(k).scaleY(k).setDuration(140).start(); val t = if (on) NIGHT else Color.WHITE
@@ -233,6 +235,7 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         addView(shade, LayoutParams(MATCH, MATCH))
 
         fun sign(res: Int) = ImageView(c).apply { setImageResource(res); imageTintList = ColorStateList.valueOf(0xA6FFFFFF.toInt()) }
+        tech.addView(plain, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
         tech.addView(marks, LinearLayout.LayoutParams(WRAP, dp(20)).apply { topMargin = dp(9) })
         tech.addView(LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; clipChildren = false; val gap = { n: Int -> LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(n) } }
@@ -246,7 +249,8 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         rest.addView(tip, LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.LEFT).apply { topMargin = dp(69) })
         rest.addView(LinearLayout(c).apply {
             layoutDirection = LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL; clipChildren = false
-            addView(play, LinearLayout.LayoutParams(dp(53), dp(53))); addView(past, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(22) }); addView(bar, LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(13); marginEnd = dp(13) }); addView(ahead, LinearLayout.LayoutParams(WRAP, WRAP))
+            addView(play, LinearLayout.LayoutParams(dp(53), dp(53))); past.gravity = Gravity.RIGHT; past.textAlignment = TEXT_ALIGNMENT_GRAVITY; ahead.gravity = Gravity.LEFT; ahead.textAlignment = TEXT_ALIGNMENT_GRAVITY
+            addView(past, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(22) }); addView(bar, LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(13); marginEnd = dp(13) }); addView(ahead, LinearLayout.LayoutParams(WRAP, WRAP))
         }, LayoutParams(MATCH, dp(53), Gravity.BOTTOM).apply { leftMargin = dp(EDGE); rightMargin = dp(EDGE); bottomMargin = dp(72) })
         rest.addView(LinearLayout(c).apply { clipChildren = false; gravity = Gravity.CENTER; addView(words, LinearLayout.LayoutParams(WRAP, dp(29))); addView(sound, LinearLayout.LayoutParams(WRAP, dp(29)).apply { marginStart = dp(9); marginEnd = dp(9) }); addView(FrameLayout(c).apply { clipChildren = false; clipToPadding = false; addView(halo, LayoutParams(dp(29), dp(29))); addView(lamp, LayoutParams(dp(29), dp(29))) }, LinearLayout.LayoutParams(dp(29), dp(29))) },
             LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(23) })
@@ -275,12 +279,24 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
             val edge = if (o == null) 0 else -(dp(o.second) * 0.25f).toInt(); p.marginStart = edge + if (i == 0) 0 else dp(13); p.marginEnd = edge; if (o != null) { p.topMargin = edge; p.bottomMargin = edge }
             marks.addView(v, p)
         }
-        marks.visibility = if (l.isEmpty()) GONE else VISIBLE
+        single = l.size <= 1 && l.none { it in own || it == DUB }; merge()
     }
-    fun source(addon: String?, size: String?) { from.text = addon?.let(::ltr) ?: ""; weight.text = size?.let(::ltr) ?: ""; val v = if (size == null) GONE else VISIBLE; weight.visibility = v; dot.visibility = v; disk.visibility = v; (from.parent as View).visibility = if (addon == null) GONE else VISIBLE }
+    private var single = false
+    private fun merge() {
+        val l = listOfNotNull(marked.firstOrNull(), from.text.toString().ifEmpty { null }, weight.text.toString().ifEmpty { null })
+        val one = single && l.isNotEmpty(); plain.visibility = if (one) VISIBLE else GONE; if (one) { val t = l.joinToString("   ·   ") { ltr(it) }; if (plain.text.toString() != t) plain.text = t }
+        marks.visibility = if (one || marked.isEmpty()) GONE else VISIBLE; (from.parent as View).visibility = if (one || from.text.isEmpty()) GONE else VISIBLE
+    }
+    fun source(addon: String?, size: String?) { from.text = addon?.let(::ltr) ?: ""; weight.text = size?.let(::ltr) ?: ""; val v = if (size == null) GONE else VISIBLE; weight.visibility = v; dot.visibility = v; disk.visibility = v; merge() }
     fun series(next: Boolean, parts: Boolean) { actions[2].visibility = if (next) VISIBLE else GONE; actions[3].visibility = if (parts) VISIBLE else GONE }
     fun paused(on: Boolean) { if (play.tag != on) { play.tag = on; play.setImageResource(if (on) R.drawable.ic_play else R.drawable.ic_pause); play.contentDescription = if (on) "המשך" else "השהיה" } }
-    fun times(a: String, b: String) { past.text = a; ahead.text = b }
+    private var form = ""
+    /** Room for the longest time of this film, so that the line keeps its length when 10:00 becomes 9:59. */
+    fun times(a: String, b: String, length: Double) {
+        val f = clock(length).replace(Regex("\\d"), "0")
+        if (f != form) { form = f; val w = kotlin.math.ceil(past.paint.measureText(f)).toInt() + 1; past.minWidth = w; ahead.minWidth = w }
+        past.text = a; ahead.text = b
+    }
     fun clock(s: String) { if (clock.text.toString() != s) clock.text = s }
     fun light(color: Int?) = halo.to(color)
     fun logo(paths: List<String>?) { drawn = false; logo.setImageDrawable(null); if (!paths.isNullOrEmpty()) logo.logo(paths) { drawn = it } }

@@ -35,6 +35,9 @@ object Voice {
     @Volatile var closed = false; private set
 
     fun init() { plain = Prefs.number("voice", 0); opened = Prefs.number("voiceClosed", 9999).takeIf { it != 9999 } }
+    /** YouTube's own player goes another way than ours, so a trailer may need a number of its own. */
+    val clip get() = Prefs.number("voiceClip", SAME).let { if (it == SAME) of(false) else it }
+    const val SAME = 9999
     fun of(closed: Boolean) = if (closed) opened ?: plain else plain
     fun put(v: Int, closed: Boolean) {
         val n = v.coerceIn(-MOST, MOST)

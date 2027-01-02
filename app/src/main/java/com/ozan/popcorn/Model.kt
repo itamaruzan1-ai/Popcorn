@@ -19,9 +19,11 @@ data class Title(
 ) {
     val key get() = "${kind.id}:$tmdb"
     /** Suggested here at all? Not what has no name that can be read here, and not what is watched only in China. The search still finds them. */
-    val close get() = !unwanted && (israeli || hebrew.containsMatchIn(name) || (name.none { it.isLetter() && !latin.matches(it.toString()) } && (language !in setOf("zh", "cn") || votes >= 500)))
-    /** A series from the far east, which the owner doesn't want to be offered. Animation stays, and so does what he looks for by name. */
-    val unwanted get() = !kind.movies && !israeli && 16 !in genres && language in setOf("ko", "zh", "cn", "ja", "th", "vi", "tl", "id", "ms") && Prefs.flag("noFarEast", true)
+    val close get() = israeli || hebrew.containsMatchIn(name) || (name.none { it.isLetter() && !latin.matches(it.toString()) } && (language !in setOf("zh", "cn") || votes >= 500))
+    /** A series from the far east, which the owner doesn't want to be offered, unless the whole world watched it. What he looks for by name is always found. */
+    val unwanted get() = !israeli && Prefs.flag("noFarEast", true) && (anime || !kind.movies && 16 !in genres && votes < WORLD && language in setOf("ko", "zh", "cn", "ja", "th", "vi", "tl", "id", "ms"))
+    /** Drawn in Japan. It has a page of its own among the genres, and the dubbed ones. */
+    val anime get() = language == "ja" && 16 in genres
     /** Pulled toward the average when only a few people voted. */
     val quality get() = (votes * rating + 300 * 6.4) / (votes + 300)
 
@@ -30,6 +32,8 @@ data class Title(
         .put("l", language).put("orig", original).put("il", israeli).put("pl", place ?: 0).put("why", reason ?: "").put("dt", date ?: "")
 
     companion object {
+        /** So many have voted for a world-wide hit, like Squid Game. */
+        private const val WORLD = 3000
         private val hebrew = Regex("\\p{InHebrew}")
         private val latin = Regex("\\p{IsLatin}")
 

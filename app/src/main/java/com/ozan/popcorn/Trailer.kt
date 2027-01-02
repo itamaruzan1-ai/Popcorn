@@ -182,7 +182,7 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
         w.webViewClient = object : android.webkit.WebViewClient() { 
             override fun onPageCommitVisible(v: WebView, url: String?) = eyes(v)
             override fun onPageFinished(v: WebView, url: String?) = eyes(v)
-            private fun eyes(v: WebView) { v.evaluateJavascript("window.late=${Voice.of(false)};window.words=${if (clips[at].hebrew) 0 else 1}", null); v.evaluateJavascript(TRAILER_EYES, null) }
+            private fun eyes(v: WebView) { v.evaluateJavascript("window.late=${Voice.clip};window.words=${if (clips[at].hebrew) 0 else 1}", null); v.evaluateJavascript(TRAILER_EYES, null) }
         }
         w.addJavascriptInterface(Ears(), "app");
         // Always on the screen: a page that isn't seen doesn't start a video by itself. Until it plays a dark sheet lies over it.
