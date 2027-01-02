@@ -245,6 +245,33 @@ object Discovery {
     }
     private val stamps = HashMap<Kind, Int>().apply { Kind.entries.forEach { put(it, 0) } }
 
+    // MARK: the page of a genre
+
+    /** A celebration of one genre: what is hot in it, the shelves that only it has, and the best, the new and the hidden. Every title stands once. */
+    suspend fun genre(f: Filter, k: Kind): List<Rail> = Kept.of("genre-${f.name}-${k.id}", 12.0) {
+        val day = if (k.movies) "primary_release_date" else "first_air_date"; val skip = Taste.hidden(); val quiet = if (f == Filter.anime) "" else "&without_keywords=210024"
+        fun real(q: String) = q.replace("@from", "$day.gte").replace("@to", "$day.lte").replace("@new", day(-300)) + quiet
+        // What makes it this genre, without how it is sorted.
+        val base = f.query(k).split("&").filter { !it.startsWith("sort_by") && !it.startsWith("vote_") }.joinToString("&"); val timed = f == Filter.fresh || f == Filter.classic
+        val known = if (k.movies) 1 else 4      // a series has about a quarter of the votes
+        class Want(val id: String, val title: String, val query: String)
+        val own = Catalog.own(f, k).mapIndexed { i, (t, q) -> Want("own$i", t, "sort_by=popularity.desc&" + real(q)) }
+        // Others at the head tomorrow.
+        val turn = if (own.isEmpty()) 0 else (LocalDate.now().toEpochDay() % own.size).toInt(); val turned = own.drop(turn) + own.take(turn)
+        val wants = listOf(Want("hot", if (f == Filter.classic) "הקלאסיקות שכולם חוזרים אליהן" else "הכי חמים עכשיו", "sort_by=popularity.desc&vote_count.gte=${60 / known}&" + real(base))) + turned.take(4) +
+            listOfNotNull(if (timed) null else Want("new", "חדשים", "sort_by=popularity.desc&vote_count.gte=${40 / known}&" + real("$base&@from=@new"))) + turned.drop(4).take(4) +
+            Want("best", "הכי אהובים בכל הזמנים", "sort_by=vote_average.desc&vote_count.gte=${(if (f == Filter.documentary || f == Filter.war || f == Filter.fresh) 400 else 3000) / known}&" + real(base)) + turned.drop(8) +
+            Want("gems", "פנינים נסתרות", "sort_by=vote_average.desc&vote_count.gte=${200 / known}&vote_count.lte=${1200 / known}&vote_average.gte=${if (f == Filter.horror) 6.6 else 7.2}&" + real(base))
+        val got = wants.pmap { Tmdb.two(k, it.query) }; val used = HashSet<String>(); val out = ArrayList<Rail>()
+        for ((w, all) in wants.zip(got)) {
+            val left = all.distinctBy { it.key }.filter { it.key !in skip && it.key !in used && it.backdrop != null && readable(it) }.take(if (w.id == "hot") 10 else 20)
+            if (left.size < 5) continue
+            used += left.map { it.key }
+            out += if (w.id == "hot") Rail("hot", w.title, left.mapIndexed { i, t -> t.copy(place = i + 1) }, shelf = "hot", ranked = true) else Rail(w.id, w.title, left.map { it.copy(place = null) })
+        }
+        out
+    }
+
     // MARK: the page of a service or of a brand in it
 
     /** What a list didn't say itself; where something is said twice, the later one counts. */

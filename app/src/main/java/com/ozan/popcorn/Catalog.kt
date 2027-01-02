@@ -18,6 +18,9 @@ class Service(val title: String, val ids: List<Int>, val names: List<String>, va
 object Catalog {
     lateinit var hubs: List<Hub>
     lateinit var israel: JSONObject
+    private lateinit var genres: JSONObject
+    /** The shelves that only this genre has: a name, and what stands there. */
+    fun own(f: Filter, k: Kind): List<Pair<String, String>> = genres.optJSONObject(f.name)?.optJSONArray(k.id)?.let { l -> (0 until l.length()).map { l.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } } } ?: emptyList()
 
     val services = mapOf(
         "netflix" to Service("Netflix", listOf(8), listOf("netflix"), "213", "netflix" to "il"),
@@ -43,7 +46,7 @@ object Catalog {
                         b.optBoolean("colored"), shelves(b.optJSONArray("shelves")))
                 } ?: emptyList(), shelves(h.optJSONArray("movies")), shelves(h.optJSONArray("series")))
         }
-        israel = JSONObject(read("israel.json"))
+        israel = JSONObject(read("israel.json")); genres = JSONObject(read("genres.json"))
     }
 
     fun hub(id: String) = hubs.first { it.id == id }
@@ -100,6 +103,12 @@ enum class Filter(val icon: Int, val title: String) {
 
     /** The color over its picture. */
     val tint get() = android.graphics.Color.HSVToColor(floatArrayOf((ordinal * 137.5f + 255f) % 360f, 0.62f, 0.34f))
+
+    /** The light that lies over its page, far from bright. */
+    val mood get() = android.graphics.Color.parseColor(when (this) {
+        israeli -> "#1F5FD0"; dubbed -> "#E08A1E"; comedy -> "#E0A11E"; horror -> "#B3121D"; action -> "#E0561B"; thriller -> "#1E7F8C"; crime -> "#5A6B85"; romance -> "#D13A78"
+        scifi -> "#3A5BE0"; animation -> "#1FA37A"; anime -> "#C2417F"; family -> "#3FA34D"; drama -> "#8A5A3C"; adventure -> "#B8862B"; war -> "#6E7A3A"; documentary -> "#2F8F9E"; fresh -> "#7A3FD6"; classic -> "#A67C45"; short -> "#4D7BD1"
+    })
 
     fun query(k: Kind): String {
         val m = k.movies

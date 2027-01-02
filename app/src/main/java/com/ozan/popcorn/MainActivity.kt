@@ -79,7 +79,7 @@ class MainActivity : Activity() {
         stack += s
         root.addView(s.view, FrameLayout.LayoutParams(MATCH, MATCH))
         // Pages with a picture or a color of their own have the light over it, or none.
-        if (s is HomeScreen || s is HubScreen || s is TitleScreen || s is EpisodeScreen) s.view.setBackgroundColor(NIGHT) else s.view.background = Glow(NIGHT)
+        if (s is HomeScreen || s is GenreScreen || s is HubScreen || s is TitleScreen || s is EpisodeScreen) s.view.setBackgroundColor(NIGHT) else s.view.background = Glow(NIGHT)
         if (under != null) {
             s.view.alpha = 0f
             s.view.animate().alpha(1f).setDuration(fade).withEndAction { if (stack.lastOrNull() !== under) under.view.visibility = View.INVISIBLE }.start()

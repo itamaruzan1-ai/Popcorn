@@ -218,9 +218,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
         when {
             item.title() != null -> title(item.title()!!)
             item.id.startsWith("hub:") -> a.openHub(Catalog.hub(item.id.drop(4)), kind)
-            item.id == "filter:israeli" -> a.push(ShelvesScreen(a, "ישראלי", kind))
-            item.id == "filter:dubbed" -> a.push(ShelvesScreen(a, "מדובבים", kind, "אוסף את המדובבים…", { Discovery.dubbed(it) }, true))
-            item.id.startsWith("filter:") -> a.push(CategoryScreen(a, Filter.valueOf(item.id.drop(7)), kind))
+            item.id.startsWith("filter:") -> a.push(GenreScreen(a, Filter.valueOf(item.id.drop(7)), kind))
         }
     }
     override fun back(): Boolean {
@@ -302,29 +300,106 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
     override fun back(): Boolean { if (grid.hasFocus() && grid.selectedPosition > 0) { grid.selectedPosition = 0; return true }; return false }
 }
 
-/** The Israeli page. */
-class ShelvesScreen(a: MainActivity, private val name: String, private val kind: Kind, private val saying: String = "אוסף את מה שישראל רואה…", private val get: suspend (Kind) -> List<Rail> = { Israel.rails(it) }, override val door: Boolean? = false) : Shelves(a) {
-    private var rails: List<Rail> = emptyList()
+/** The light of a genre: from the corner where its name stands, and a breath of it from below. Or only black, if the owner likes that better. */
+private class Mood(color: Int) : android.graphics.drawable.Drawable() {
+    private val c = color and 0xFFFFFF; private val head = android.graphics.Paint(); private val foot = android.graphics.Paint()
+    override fun onBoundsChange(b: android.graphics.Rect) {
+        fun a(f: Float) = c or ((f * 255).toInt() shl 24); val w = b.width().toFloat(); val h = b.height().toFloat(); val tile = android.graphics.Shader.TileMode.CLAMP
+        head.shader = android.graphics.RadialGradient(w * 0.86f, -h * 0.12f, w * 0.72f, intArrayOf(a(.40f), a(.24f), a(.09f), a(0f)), floatArrayOf(0f, .35f, .68f, 1f), tile)
+        foot.shader = android.graphics.RadialGradient(w * 0.08f, h * 1.16f, w * 0.52f, intArrayOf(a(.22f), a(.08f), a(0f)), floatArrayOf(0f, .55f, 1f), tile)
+        head.isDither = true; foot.isDither = true
+    }
+    override fun draw(k: android.graphics.Canvas) { k.drawRect(bounds, head); k.drawRect(bounds, foot) }
+    override fun setAlpha(a: Int) {}
+    override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/** A genre is a small home of its own: a great picture, shelves that only it has, cards that open into their trailer, and at the end everything else, as long as one goes on. */
+class GenreScreen(a: MainActivity, private val filter: Filter, private var kind: Kind) : Shelves(a) {
+    override val door: Boolean? = filter == Filter.dubbed
+    private val shelved = filter == Filter.israeli || filter == Filter.dubbed        // these have their own ways
     private val adapter = RowsAdapter(this)
     private val grid = rowsView(a, adapter)
     private val waiting = Waiting(a)
+    private val kinds = Halves(a, ::choose)
+    private val board = Billboard(a, scope, ::quickPlay, ::title)
+    private val head = Row.Custom("board", board)
+    private var rails: List<Rail> = emptyList()
+    private var rest: List<Title> = emptyList(); private var page = 0; private var over = false
+    private var loading: Job? = null; private var going: Job? = null
+
     override val view = FrameLayout(a).apply {
-        addView(a.label(28f, CREAM, R.font.rubik_black).apply { text = "$name · ${kind.title}"; setPadding(dp(48), dp(28), dp(48), 0) }, FrameLayout.LayoutParams(MATCH, WRAP))
+        if (Prefs.flag("genreMood", true)) addView(View(a).apply { background = Mood(filter.mood) }, FrameLayout.LayoutParams(MATCH, MATCH))
         addView(teaser, FrameLayout.LayoutParams(dp(BROAD), dp(TALL)))
-        addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(80) })
+        addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(TOP) })
+        addView(FrameLayout(a).apply {
+            clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(14), dp(48), dp(8))
+            addView(LinearLayout(a).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(ImageView(a).apply { setImageResource(filter.icon); imageTintList = android.content.res.ColorStateList.valueOf(CREAM) }, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) })
+                addView(a.label(26f, CREAM, R.font.rubik_black).apply { text = filter.title })
+            }, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.START or Gravity.CENTER_VERTICAL))
+            addView(kinds, FrameLayout.LayoutParams(WRAP, dp(40), Gravity.CENTER))
+        }, FrameLayout.LayoutParams(MATCH, dp(TOP)))
         addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
     }
-    override fun shown(first: Boolean) {
-        if (!first) return adapter.submit(rails.map { it.row() })
-        waiting.say(saying)
-        scope.launch {
-            rails = withContext(Dispatchers.IO) { get(kind) }
-            if (rails.all { it.items.isEmpty() }) return@launch waiting.nothing("אין חיבור כרגע")
-            waiting.gone(); adapter.submit(rails.map { it.row() }); grid.requestFocus()
+    init {
+        Kind.entries.forEach { kinds[it].id = View.generateViewId() }
+        board.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            fun inside(v: View?): Boolean { var x: View? = v; while (x != null) { if (x === board) return true; x = x.parent as? View }; return false }
+            val was = inside(old); val now = inside(new)
+            if (now && !was) lift() else if (was && !now) teaser.stop()
         }
     }
+    private fun lift() { board.title?.let { t -> teaser.want(t, 1500, { if (a.top === this && grid.selectedPosition <= 0) board.place(view) else null }, board::film) } }
+
+    override fun shown(first: Boolean) { if (first) load() else build() }
+    private fun choose(k: Kind) { if (k != kind) { kind = k; load(false) } }
+
+    private fun load(enter: Boolean = true) {
+        loading?.cancel(); going?.cancel(); rails = emptyList(); rest = emptyList(); page = 0; over = shelved
+        kinds.on(kind); listOf(board.play, board.more).forEach { it.nextFocusUpId = kinds[kind].id }
+        adapter.submit(emptyList()); adapter.rewind(); waiting.say(if (filter == Filter.israeli) "אוסף את מה שישראל רואה…" else "מחמם את הפופקורן…")
+        val k = kind
+        loading = scope.launch {
+            val found = withContext(Dispatchers.IO) { when (filter) { Filter.israeli -> Israel.rails(k); Filter.dubbed -> Discovery.dubbed(k); else -> Discovery.genre(filter, k) } }.filter { it.items.isNotEmpty() }
+            if (found.isEmpty()) return@launch waiting.nothing("לא הצלחתי לטעון.\nכדאי לבדוק את החיבור ולנסות שוב")
+            rails = found.map { it.copy(items = it.items.map(Turn::of)) }; Turn.learn(scope, found)
+            // Another one every few hours, not seen yet, and nothing that was sent away.
+            val good = rails.take(3).flatMap { it.items.take(6) }.distinctBy { it.key }.filter { it.backdrop != null }
+            good.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked }.ifEmpty { good }.let { l -> if (l.isNotEmpty()) board.show(l[((System.currentTimeMillis() / 10_800_000) % l.size).toInt()].copy(place = null)) }
+            waiting.gone(); build(); more()
+            if (enter && a.top === this@GenreScreen) { grid.requestFocus(); grid.post { if (grid.selectedPosition <= 0) board.take() } }
+        }
+    }
+
+    private fun build() {
+        if (rails.isEmpty()) return
+        val rows = arrayListOf<Row>(); if (board.title != null) rows += head
+        rows += rails.map { it.row() }
+        if (rest.size >= 5) rows += Row.Shelf("rest", if (kind.movies) "עוד ועוד סרטים" else "עוד ועוד סדרות", rest.map { Item.Card(it) })
+        adapter.submit(rows)
+    }
+
+    /** What didn't stand on any shelf, page after page. */
+    private fun more() {
+        if (over || going?.isActive == true) return
+        val k = kind
+        going = scope.launch {
+            val list = withContext(Dispatchers.IO) { (1..3).toList().pmap { Discovery.category(filter, k, page + it) }.flatten() }
+            page += 3; over = list.isEmpty()
+            val there = rails.flatMapTo(HashSet()) { r -> r.items.map { it.key } }.apply { rest.forEach { add(it.key) } }
+            rest = rest + list.filter { it.backdrop != null && it.key !in there }.distinctBy { it.key }.map { it.copy(place = null) }
+            build()
+        }
+    }
+    override fun reached(item: Item.Card, card: StretchView) { super.reached(item, card); if (rest.takeLast(8).any { it.key == item.title.key }) more() }
+
     override fun click(item: Item) { item.title()?.let(::title) }
     override fun hold(item: Item) { item.title()?.let(::quickPlay) }
+    override fun back(): Boolean { if (grid.hasFocus() && grid.selectedPosition > 0) { grid.selectedPosition = 0; grid.post { board.take() }; return true }; return false }
+    private companion object { const val TOP = 62 }
 }
 
 /** Your own list, and what you liked. */
@@ -362,34 +437,6 @@ private fun posterGrid(a: MainActivity, items: ItemsAdapter, end: () -> Unit = {
     addOnChildViewHolderSelectedListener(object : OnChildViewHolderSelectedListener() {
         override fun onChildViewHolderSelected(p: RecyclerView, v: RecyclerView.ViewHolder?, position: Int, sub: Int) { if (position >= items.itemCount - COLUMNS * 3) end() }
     })
-}
-
-/** One category, page after page. */
-class CategoryScreen(a: MainActivity, private val filter: Filter, private val kind: Kind) : Screen(a), Actions {
-    override val door = false
-    private val items = ItemsAdapter(this)
-    private val grid = posterGrid(a, items) { more() }
-    private val waiting = Waiting(a)
-    private var page = 0; private var busy = false; private var over = false
-    override val view = FrameLayout(a).apply {
-        addView(a.label(28f, CREAM, R.font.rubik_black).apply { text = "${filter.title} · ${kind.title}"; setPadding(dp(48), dp(28), dp(48), 0) }, FrameLayout.LayoutParams(MATCH, WRAP))
-        addView(grid, FrameLayout.LayoutParams(MATCH, MATCH).apply { topMargin = dp(80) })
-        addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
-    }
-    override fun shown(first: Boolean) { if (first) { waiting.say("טוען…"); more() } else items.refresh() }
-    private fun more() {
-        if (busy || over) return
-        busy = true
-        scope.launch {
-            val list = withContext(Dispatchers.IO) { (1..2).pmap { Discovery.category(filter, kind, page + it) }.flatten() }
-            page += 2; busy = false; over = list.isEmpty()
-            val first = items.itemCount == 0
-            items.submit((items.items + list.map { Item.Poster(it.copy(place = null)) }).distinctBy { it.id })
-            if (items.itemCount == 0) waiting.nothing("לא הצלחתי לטעון") else { waiting.gone(); if (first) grid.requestFocus() }
-        }
-    }
-    override fun click(item: Item) { if (item is Item.Poster) title(item.title) }
-    override fun hold(item: Item) { if (item is Item.Poster) quickPlay(item.title) }
 }
 
 /** The letters stand here on the page, so that a word is written with the arrows alone. The voice and the phone's keyboard still work. */
@@ -465,7 +512,7 @@ class SearchScreen(a: MainActivity) : Screen(a), Actions {
         if (q.length < 2) {
             waiting.gone(); note.text = "מומלצים בשבילך"
             items.reset((liked.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked } + Store.wanted() + Store.recents().map { it.title }).distinctBy { it.key }.take(32).map(::card))
-            offer(listOf(Filter.comedy, Filter.action, Filter.family, Filter.horror, Filter.thriller, Filter.animation).map { f -> f.title to { a.push(CategoryScreen(a, f, Kind.MOVIE)) } })
+            offer(listOf(Filter.comedy, Filter.action, Filter.family, Filter.horror, Filter.thriller, Filter.animation).map { f -> f.title to { a.push(GenreScreen(a, f, Kind.MOVIE)) } })
             return
         }
         job = scope.launch {

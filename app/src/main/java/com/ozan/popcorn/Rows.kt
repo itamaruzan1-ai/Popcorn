@@ -172,7 +172,7 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
             // Every shelf is exactly as tall as what stands in it.
             val tall = itemView.dp(when (val i = r.items.firstOrNull()) { is Item.Chip -> 38; is Item.Tile -> if (i.square) 74 else 84; is Item.Part -> 172; is Item.Cover -> 92; is Item.Wide -> if (i.big) 164 else 168; is Item.Card -> TALL; else -> 174 })
             val cards = r.items.firstOrNull() is Item.Card
-            under.visibility = if (cards) View.VISIBLE else View.GONE; under.alpha = 0f
+            under.visibility = if (cards) View.VISIBLE else View.GONE; if (id != r.id || !cards) under.alpha = 0f
             // The one in focus always stands at the head of the shelf, like a page that is turned.
             grid.windowAlignment = if (cards) VerticalGridView.WINDOW_ALIGN_NO_EDGE else VerticalGridView.WINDOW_ALIGN_BOTH_EDGE
             grid.windowAlignmentOffsetPercent = if (cards) 0f else 50f; grid.windowAlignmentOffset = if (cards) itemView.dp(48) else 0; grid.itemAlignmentOffsetPercent = if (cards) 0f else 50f
