@@ -153,9 +153,31 @@ object Prefs {
     val imax get() = flag("preferImax", true)
     val size get() = number("wordsSize", 100)
     val face get() = text("wordsLook", "clean").let { if (it == "mine" && mine == null) "clean" else it }
-    private val faces get() = (if (mine != null) listOf("mine" to "שלי, מהאייפון") else emptyList()) + listOf("clean" to "נקי, כמו בסטרימינג", "arial" to "Arial", "system" to "רגיל, כמו ב-Nuvio", "heebo" to "Heebo", "rubik" to "Rubik")
+    private val faces get() = (mine?.let { listOf("mine" to (nameOf(it) ?: "הגופן שלי")) } ?: emptyList()) + listOf("clean" to "Popcorn Words", "arial" to "Liberation Sans", "system" to "Noto Sans", "heebo" to "Heebo", "rubik" to "Rubik")
     val faceName get() = faces.firstOrNull { it.first == face }?.second ?: faces[0].second
     val nextFace get() = faces[(faces.indexOfFirst { it.first == face } + 1) % faces.size].first
+    /** The name that is written in the file of a font. */
+    private fun nameOf(f: File): String? { named?.takeIf { it.first == f.lastModified() }?.let { return it.second }; return runCatching {
+        val b = f.readBytes(); fun n(i: Int) = ((b[i].toInt() and 255) shl 8) or (b[i + 1].toInt() and 255); fun l(i: Int) = (n(i) shl 16) or n(i + 2)
+        val at = (0 until n(4)).map { 12 + 16 * it }.first { String(b, it, 4) == "name" }.let { l(it + 8) }; val words = at + n(at + 4)
+        (0 until n(at + 2)).map { at + 6 + 12 * it }.filter { n(it + 6) == 1 }.sortedByDescending { n(it) == 3 && n(it + 4) == 0x409 }.firstNotNullOfOrNull { r ->
+            String(b, words + n(r + 10), n(r + 8), if (n(r) == 1) Charsets.ISO_8859_1 else Charsets.UTF_16BE).trim().takeIf { it.isNotEmpty() } }
+    }.getOrNull().also { named = f.lastModified() to it } }
+    private var named: Pair<Long, String?>? = null
+
+    // MARK: how the words look
+    /** How thick the dark edge is, in thousandths of the height. By itself it goes with the font. */
+    val edge get() = number("wordsEdge", -1).let { if (it >= 0) it else if (face == "clean" || face == "mine") 70 else 160 }
+    val tones = listOf("לבן" to 0xFFFFFFFF.toInt(), "צהוב" to 0xFFFFE14D.toInt(), "אפור" to 0xFFC8C8C8.toInt(), "תכלת" to 0xFF8FE3FF.toInt())
+    val tone get() = tones[number("wordsTone", 0).coerceIn(0, 3)]
+    /** The same ready ones as on the phone: font, size, colour, edge. */
+    val looks = listOf("קלאסי", "קולנועי", "מינימליסטי", "מותאם")
+    private fun lookOf(i: Int): List<Any>? = when (i) { 0 -> listOf("heebo", 110, 0, 130); 1 -> listOf(if (mine != null) "mine" else "clean", 100, 0, 70); 2 -> listOf("arial", 90, 2, 45); else -> text("wordsOwn", "").split("|").takeIf { it.size == 4 }?.let { listOf(it[0], it[1].toInt(), it[2].toInt(), it[3].toInt()) } }
+    private val wears get() = listOf<Any>(face, size, number("wordsTone", 0), edge)
+    val look get() = (0..2).firstOrNull { lookOf(it) == wears } ?: 3
+    fun wear(i: Int) { lookOf(i)?.let { (f, s, t, e) -> put("wordsLook", f); put("wordsSize", s); put("wordsTone", t); put("wordsEdge", e) } }
+    /** What was changed by hand is kept, to come back to. */
+    fun keepOwn() { if (look == 3) put("wordsOwn", wears.joinToString("|")) }
     val rate get() = flag("matchRate", false)
     val ready get() = flag("stayReady", true)
     fun lead(israeli: Boolean, tv: Boolean): AddonKind = AddonKind.entries.firstOrNull { it.name == text("lead.${if (israeli) "il" else "abroad"}.${if (tv) "tv" else "movie"}", "") }

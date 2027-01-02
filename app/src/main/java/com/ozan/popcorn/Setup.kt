@@ -39,6 +39,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
     /** Above the lines, and it doesn't move with them: the name of the part, and what shows what was chosen. */
     private val head = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(40), dp(22), dp(8)) }
     private var show: (() -> Unit)? = null; private var kettle: KettleView? = null
+    private var chips: LinearLayout? = null
     private var tabs = emptyMap<Part, View>(); private var lines = emptyList<Pair<View, () -> Unit>>()
 
     override fun shown(first: Boolean) {
@@ -55,16 +56,23 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
     private fun light() { Ambience.news = { if (!meeting && part == Part.LIGHT) fill() }; Ambience.look() }
     override fun back(): Boolean {
         if (meeting && Link.phone != null) { meeting = false; build(); return true }
-        if (!meeting && pane.hasFocus()) { tabs[part]?.requestFocus(); return true }
+        if (!meeting && inside()) { tabs[part]?.requestFocus(); return true }
         Link.closeMeeting(); Link.met = null; Link.changed = null; Ambience.news = null; return false
     }
     /** From a line always to the name of its own part, wherever it stands. */
     override fun arrow(key: Int): Boolean {
         if (meeting) return false
-        if (key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && pane.hasFocus()) { tabs[part]?.requestFocus(); return true }
+        // Beside each other: an arrow goes from one to the next, and only from the first back to the parts.
+        chips?.takeIf { it.hasFocus() }?.let { c ->
+            val to = c.indexOfChild(c.focusedChild) + if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT) 1 else -1
+            if (to >= 0) { c.getChildAt(to)?.requestFocus(); return true }
+        }
+        if (key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && inside()) { tabs[part]?.requestFocus(); return true }
         if (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT && menu.hasFocus()) { lines.firstOrNull()?.first?.requestFocus(); return true }
-        return pane.hasFocus() && key == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+        return inside() && key == android.view.KeyEvent.KEYCODE_DPAD_LEFT
     }
+
+    private fun inside() = pane.hasFocus() || head.hasFocus()
 
     private fun build() {
         frame.removeAllViews()
@@ -100,9 +108,9 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
     private fun fill() {
         val at = lines.indexOfFirst { it.first.hasFocus() }; writing = true
         tabs.forEach { (p, v) -> v.isSelected = p == part }
-        kettle = null; show = null; head.removeAllViews(); pane.removeAllViews(); if (at < 0) scroll.scrollTo(0, 0); val made = ArrayList<Pair<View, () -> Unit>>()
+        kettle = null; show = null; chips = null; head.removeAllViews(); pane.removeAllViews(); if (at < 0) scroll.scrollTo(0, 0); val made = ArrayList<Pair<View, () -> Unit>>()
         fun text(s: String, size: Float, color: Int = CREAM, font: Int = R.font.rubik_regular, top: Int = 0) = pane.addView(a.label(size, color, font, 4).apply { text = s; setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(top); marginStart = a.dp(6); marginEnd = a.dp(6) })
-        fun put(l: Line) { val (v, again) = line(l); pane.addView(v, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(7) }); made += v to again }
+        fun put(l: Line) { val (v, again) = line(l); pane.addView(v, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(6) }); made += v to again }
         fun flag(title: String, about: String?, key: String, usual: Boolean, also: () -> Unit = {}) = put(Line(title, about, { null }, { Prefs.flag(key, usual) }) { Prefs.put(key, !Prefs.flag(key, usual)); also(); show?.invoke() })
         fun pick(title: String, about: String?, value: () -> String, act: () -> Unit) = put(Line(title, about, value, null) { act(); show?.invoke() })
         fun <T> turn(key: String, now: T, all: List<T>) { Prefs.put(key, all[(all.indexOf(now) + 1) % all.size] as Any) }
@@ -130,11 +138,11 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 flag("המשך צפייה במסך הראשי של הסטרימר", "שורה של פופקורן מחוץ לאפליקציה", "homeShelf", true) { HomeRow.soon(0) }
             }
             Part.PLAYER -> {
-                flag("הפעלת הפרק הבא אוטומטית", null, "autoNext", true)
-                flag("דילוג על הפתיח", "כפתור שמופיע בזמן ההקדמה", "skipIntro", true)
-                flag("התאמת קצב התמונה לסרט", "המסך מחשיך לרגע בתחילת הסרט", "matchRate", false)
-                pick("משך קפיצה", "בחצים ימינה ושמאלה", { "${Prefs.jump} שניות" }) { turn("jump", Prefs.jump, listOf(5, 10, 15, 30)) }
-                pick("סנכרון קול ותמונה", "כשהקול מקדים או מאחר: ${Voice.said(Voice.of(false))}", { "" }) { a.push(SyncScreen(a)) }
+                flag("ניגון אוטומטי של הפרק הבא", null, "autoNext", true)
+                flag("כפתור דילוג על הפתיח", null, "skipIntro", true)
+                flag("התאמת קצב התמונה לסרט", "המסך מחשיך לרגע בהתחלה", "matchRate", false)
+                pick("משך קפיצה", null, { "${Prefs.jump} שניות" }) { turn("jump", Prefs.jump, listOf(5, 10, 15, 30)) }
+                pick("סנכרון קול ותמונה", null, { Voice.said(Voice.of(false)) }) { a.push(SyncScreen(a)) }
             }
             Part.SOUND -> flag("תמיד בשמע המקורי", "לא לבחור לבד קובץ בשפה אחרת. דיבוב לעברית בוחרים בנגן, תחת שמע", "originalSound", true)
             Part.WORDS -> {
@@ -145,8 +153,17 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                     addView(sample, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { bottomMargin = dp(12) })
                 }, 172)
                 show = { sample.face(); sample.text = "לא חשבתי שנגיע עד לכאן."; sample.textSize = 25f * Prefs.size / 100; sample.visibility = if (Prefs.language.isEmpty()) View.INVISIBLE else View.VISIBLE }; show?.invoke()
-                pick("גודל", null, { "${Prefs.size}%" }) { Prefs.put("wordsSize", if (Prefs.size >= 160) 80 else Prefs.size + 10) }
-                pick("גופן", null, { Prefs.faceName }) { Prefs.put("wordsLook", Prefs.nextFace) }
+                val all = ArrayList<TextView>(); fun mark() = all.forEachIndexed { i, v -> v.isSelected = i == Prefs.look }
+                chips = LinearLayout(a).apply {
+                    clipChildren = false
+                    Prefs.looks.forEachIndexed { i, n -> addView(a.pill(n) { Prefs.wear(i); mark(); show?.invoke(); made.forEach { it.second() } }.also { all += it; made += it to {} }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { if (i > 0) marginStart = dp(8) }) }
+                }; mark()
+                pane.addView(chips, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(6); bottomMargin = a.dp(4) })
+                fun own(name: String, value: () -> String, act: () -> Unit) = pick(name, null, value) { act(); Prefs.keepOwn(); mark() }
+                own("גודל", { "${Prefs.size}%" }) { Prefs.put("wordsSize", if (Prefs.size >= 160) 80 else Prefs.size + 10) }
+                own("גופן", { Prefs.faceName }) { Prefs.put("wordsLook", Prefs.nextFace) }
+                own("צבע", { Prefs.tone.first }) { Prefs.put("wordsTone", (Prefs.number("wordsTone", 0) + 1) % 4) }
+                own("קו מתאר", { when { Prefs.edge == 0 -> "בלי"; Prefs.edge < 60 -> "דק"; Prefs.edge < 110 -> "רגיל"; else -> "עבה" } }) { Prefs.put("wordsEdge", when { Prefs.edge == 0 -> 45; Prefs.edge < 60 -> 70; Prefs.edge < 110 -> 130; else -> 0 }) }
                 pick("שפה", null, { when (Prefs.language) { "he" -> "עברית"; "en" -> "אנגלית"; "" -> "בלי כתוביות"; else -> ltr(Prefs.language) } }) { turn("subtitleLanguage", Prefs.language, listOf("he", "en", "")) }
                 flag("סנכרון אוטומטי", "מזיז את הכתוביות לפי הקול בסרט", "autoSync", true)
                 flag("תרגום אוטומטי כשאין עברית", null, "autoTranslate", false)
@@ -158,13 +175,21 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 text(if (Addons.list.isEmpty()) "אין תוספים. הם מגיעים מהאייפון." else "תוספים: " + Addons.list.joinToString(" · ") { ltr(it.name) + if (it.on) "" else " (כבוי)" } + ". מוסיפים ומכבים אותם באייפון.", 13.5f, DIM, top = 12)
             }
             Part.SHOW -> {
-                val box = FrameLayout(a); stage(box, 190)
-                show = { box.removeAllViews(); val k = KettleView(a); kettle = k; box.addView(k, FrameLayout.LayoutParams(MATCH, a.dp(330), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = -a.dp(36) }); k.again(); k.boil(true) }; show?.invoke()
+                val box = FrameLayout(a); stage(box, 190); val hands = android.os.Handler(android.os.Looper.getMainLooper())
+                fun run(aloud: Boolean) {
+                    hands.removeCallbacksAndMessages(null); val k = kettle ?: KettleView(a).also { kettle = it; box.addView(it, 0, FrameLayout.LayoutParams(MATCH, a.dp(330), Gravity.TOP).apply { topMargin = -a.dp(36) }) }
+                    k.aloud = aloud; k.again(); k.boil(true)
+                    if (aloud) { hands.postDelayed({ if (k.isAttachedToWindow) k.open() }, 5200); hands.postDelayed({ if (k.isAttachedToWindow) run(false) }, 8200) }
+                }
+                show = { run(false) }; run(false)
+                // To see it to its end, and to hear it.
+                val whole = a.pill("צפייה חוזרת", R.drawable.ic_play) { run(true) }
+                box.addView(whole, FrameLayout.LayoutParams(WRAP, a.dp(38), Gravity.BOTTOM or Gravity.END).apply { setMargins(a.dp(12), a.dp(12), a.dp(12), a.dp(12)) }); made += whole to {}
                 pick("האנימציה", null, { if (Bag.chosen) "שקית במיקרוגל" else "סיר" }) { Prefs.put("popcornShow", if (Bag.chosen) "pot" else "bag") }
                 flag("צלילי פצפוץ", null, "popSound", true)
             }
             Part.LIGHT -> {
-                val room = RoomView(a); stage(room, 196); show = { room.on = Ambience.on; room.scene = Ambience.scene; room.soft = Prefs.flag("moodSoft", false) }; show?.invoke()
+                val room = RoomView(a); stage(room, 196); room.films(scope, listOf("home-movie", "home-tv", "home-series").mapNotNull { Kept.get(it)?.second }.flatten().flatMap { r -> r.items.take(6) }.mapNotNull { it.backdrop }.distinct()); show = { room.on = Ambience.on; room.scene = Ambience.scene; room.soft = Prefs.flag("moodSoft", false) }; show?.invoke()
                 flag("מצב אווירה", if (!Ambience.on) null else Ambience.found.ifEmpty { "מחפש את האורות ברשת…" }, "moodLight", false) { if (Ambience.on) light() else Ambience.leaves(); again = true }
                 if (Ambience.on) {
                     pick("האור", if (Prefs.flag("moodHeavy", false)) "לפי הסצנה הכביד על הסטרימר, ולכן האור קבוע" else "קבוע בכחול עמוק, או מתחלף עם הצבעים של הסרט", { if (Ambience.scene) "לפי הסצנה" else "קבוע" }) { Prefs.put("moodKind", if (Ambience.scene) "film" else "scene"); Prefs.put("moodHeavy", false) }
@@ -192,7 +217,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
         val value = a.label(15f, CORN, R.font.rubik_medium); val switch = l.on?.let { Switch(a) }; val arrow = if (l.on == null && l.value().isNullOrEmpty()) android.widget.ImageView(a).apply { setImageResource(R.drawable.ic_back); setColorFilter(DIM); rotation = 180f } else null
         fun again() { value.text = l.value() ?: ""; l.on?.let { switch?.on = it() } }
         val v = LinearLayout(a).apply {
-            gravity = Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true; minimumHeight = dp(52); setPadding(dp(18), dp(8), dp(18), dp(8)); contentDescription = l.title
+            gravity = Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true; minimumHeight = dp(46); setPadding(dp(18), dp(6), dp(18), dp(6)); contentDescription = l.title
             background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(CREAM, dp(14).toFloat())); addState(intArrayOf(), rounded(0x17FFFFFF, dp(14).toFloat())) }
             addView(LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(title); about?.let { addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(2) }) } }, LinearLayout.LayoutParams(0, WRAP, 1f))
             switch?.let { addView(it, LinearLayout.LayoutParams(dp(46), dp(27)).apply { marginStart = dp(14) }) } ?: arrow?.let { addView(it, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(14) }) } ?: addView(value, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(14) })
@@ -223,14 +248,14 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
         frame.addView(body, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER)); key.requestFocus()
     }
 
-    /** Green when it is on, as on the phone. */
+    /** In the gold of the corn when it is on. Green is kept for a connection that is well. */
     private class Switch(c: Context) : View(c) {
         private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); private var way = -1f; private var run: android.animation.ValueAnimator? = null
         var lit = false; set(v) { field = v; invalidate() }
         var on = false; set(v) { field = v; val to = if (v) 1f else 0f; if (way < 0) { way = to; invalidate() } else if (way != to) { run?.cancel(); run = android.animation.ValueAnimator.ofFloat(way, to).setDuration(160).apply { addUpdateListener { way = it.animatedValue as Float; invalidate() }; start() } } }
         override fun onDraw(c: android.graphics.Canvas) {
             val h = height.toFloat(); val w = width.toFloat(); val m = h * 0.1f
-            p.color = androidx.core.graphics.ColorUtils.blendARGB(if (lit) 0xFFB9B9C0.toInt() else 0xFF3E3E45.toInt(), 0xFF34C759.toInt(), way.coerceIn(0f, 1f)); c.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, p)
+            p.color = androidx.core.graphics.ColorUtils.blendARGB(if (lit) 0xFFB9B9C0.toInt() else 0xFF3E3E45.toInt(), CORN, way.coerceIn(0f, 1f)); c.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, p)
             p.color = android.graphics.Color.WHITE; c.drawCircle(w - h / 2 - (w - h) * way, h / 2, h / 2 - m, p)        // it goes to the left, the way the language does
         }
     }

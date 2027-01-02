@@ -195,6 +195,8 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
     private val small by lazy { near.map { Bitmap.createScaledBitmap(it, dp(46), dp(46), true) } }
     /** The other look of the same wait, when it was chosen in the settings. */
     private var bag: Bag? = null
+    /** Also without a film the bag is heard: when somebody wants to get to know it. */
+    var aloud = false; set(v) { if (field != v) { field = v; rest() } }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); rest() }
     /** Its pictures aren't needed while the film plays. */
     fun rest() { bag?.close(); bag = null }
@@ -221,7 +223,7 @@ class KettleView(c: Context, private val film: Boolean = false) : View(c) {
             if (artUrl == url) (d as? BitmapDrawable)?.bitmap?.let { art = it; artAt = SystemClock.uptimeMillis(); picture.shader = BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP); invalidate() }
         }.build())
     }
-    fun again() { if ((bag != null) != Bag.chosen) { bag?.close(); bag = if (Bag.chosen) Bag(context, film) else null } else bag?.reset(); world.reset(); world.simmering = true; hot = false; begun = 0; finale = 0; cold = false; luck = Random.nextInt(5000); invalidate() }
+    fun again() { if ((bag != null) != Bag.chosen) { bag?.close(); bag = if (Bag.chosen) Bag(context, film || aloud) else null } else bag?.reset(); world.reset(); world.simmering = true; hot = false; begun = 0; finale = 0; cold = false; luck = Random.nextInt(5000); invalidate() }
     /** The poster grows once. How long it takes. */
     fun open(): Long { if (finale == 0L) { finale = SystemClock.uptimeMillis(); world.popping = false }; invalidate(); return if (bag == null) 720 else 1060 }
 

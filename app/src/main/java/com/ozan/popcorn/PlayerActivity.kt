@@ -65,15 +65,9 @@ class WordsView(c: Context) : TextView(c) {
     override fun invalidate() { if (!drawing) super.invalidate() }
     override fun onDraw(c: Canvas) {
         drawing = true
-        if (Prefs.face == "clean" || Prefs.face == "mine") {
-            // As on the streaming services: plain white letters with a hair of a dark edge, and no shade.
-            paint.style = Paint.Style.STROKE; paint.strokeWidth = textSize * 0.07f; paint.strokeJoin = Paint.Join.ROUND
-            setTextColor(0xF2000000.toInt()); super.onDraw(c); paint.style = Paint.Style.FILL; setTextColor(Color.WHITE); super.onDraw(c); drawing = false; return
-        }
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = textSize * 0.16f; paint.strokeJoin = Paint.Join.ROUND
-        setTextColor(Color.BLACK); super.onDraw(c)
-        paint.style = Paint.Style.FILL
-        setTextColor(Color.WHITE); super.onDraw(c)
+        val edge = Prefs.edge; val tone = Prefs.tone.second
+        if (edge > 0) { paint.style = Paint.Style.STROKE; paint.strokeWidth = textSize * edge / 1000f; paint.strokeJoin = Paint.Join.ROUND; setTextColor(0xF2000000.toInt()); super.onDraw(c) }
+        paint.style = Paint.Style.FILL; setTextColor(tone); super.onDraw(c)
         drawing = false
     }
 }
