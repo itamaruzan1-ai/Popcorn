@@ -93,13 +93,13 @@ object Israel {
     suspend fun titles(k: Kind): List<Title> = pool(k).met
 
     /** The Israeli page: channels, years, nostalgia. */
-    suspend fun rails(k: Kind): List<Rail> = Kept.of("israel2-${k.id}", 20.0) {
+    suspend fun rails(k: Kind): List<Rail> = Kept.of("israel3-${k.id}", 20.0) {
         val p = pool(k)
         val out = arrayListOf(Rail("il-top", if (k.movies) "הסרטים שכולם מדברים עליהם" else "הסדרות שכולם מדברים עליהן", p.met.take(20)))
         if (!k.movies) out += channels(p)
         // The lemon popsicles by themselves, from the first to the last; they don't stand on another shelf too.
-        val lemon = if (k.movies) Tmdb.get("/collection/167552?language=he-IL")?.optJSONArray("parts")?.objects()?.mapNotNull { Title.of(it, k) }?.filter { "אסקימו" in it.original }?.sortedBy { it.date ?: "9999" } ?: emptyList() else emptyList()
-        if (lemon.size >= 4) { out[0] = out[0].copy(items = p.met.filter { "אסקימו לימון" !in it.original }.take(20)); out += Rail("il-eskimo", "אסקימו לימון", lemon, ESKIMO) }
+        val lemon = if (k.movies) Tmdb.get("/collection/167552?language=he-IL")?.optJSONArray("parts")?.objects()?.mapNotNull { Title.of(it, k) }?.sortedBy { it.date ?: "9999" } ?: emptyList() else emptyList()
+        if (lemon.size >= 4) out[0] = out[0].copy(items = p.met.filter { t -> lemon.none { it.key == t.key } }.take(20))
         for (y in year downTo if (k.movies) 2020 else year - 2) {
             val big = ofYear(k, y)
             if (big.isEmpty()) continue
@@ -108,6 +108,7 @@ object Israel {
             if (found.size >= 3) out += Rail("il$y", "${if (k.movies) "הסרטים הפופולריים" else "הסדרות הפופולריות"} של $y", found)
         }
         val old = Catalog.israel.getJSONObject("nostalgia").getJSONArray(k.id).strings().pmap { n -> find(n, k) { (it.year ?: 9999) <= 2008 } }.filterNotNull().distinctBy { it.key }.filter { o -> lemon.none { it.key == o.key } }
+        if (lemon.size >= 4) out += Rail("il-eskimo", "אסקימו לימון", lemon, ESKIMO)
         if (old.size >= 4) out += Rail("il-nostalgia", "נוסטלגיה", old)
         val classics = p.met.filter { familiar(it) != null && (it.year ?: year) <= year - 6 && (old + lemon).none { o -> o.key == it.key } }.sortedByDescending { familiar(it) }
         if (classics.size >= 4) out += Rail("il-classics", "קלאסיקות שכולם מכירים", classics.take(20))
