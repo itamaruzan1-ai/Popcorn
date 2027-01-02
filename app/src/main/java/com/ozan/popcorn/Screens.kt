@@ -368,7 +368,7 @@ class GenreScreen(a: MainActivity, private val filter: Filter, private var kind:
             if (found.isEmpty()) return@launch waiting.nothing("לא הצלחתי לטעון.\nכדאי לבדוק את החיבור ולנסות שוב")
             rails = found.map { it.copy(items = it.items.map(Turn::of)) }; Turn.learn(scope, found)
             // Another one every few hours, not seen yet, and nothing that was sent away.
-            val good = rails.take(3).flatMap { it.items.take(6) }.distinctBy { it.key }.filter { it.backdrop != null }
+            val good = rails.take(if (shelved) 3 else 1).flatMap { it.items.take(if (shelved) 6 else 10) }.distinctBy { it.key }.filter { it.backdrop != null }
             good.filter { !Store.isSeen(it) && Store.vote(it) != Vote.disliked }.ifEmpty { good }.let { l -> if (l.isNotEmpty()) board.show(l[((System.currentTimeMillis() / 10_800_000) % l.size).toInt()].copy(place = null)) }
             waiting.gone(); build(); more()
             if (enter && a.top === this@GenreScreen) { grid.requestFocus(); grid.post { if (grid.selectedPosition <= 0) board.take() } }

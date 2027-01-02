@@ -248,11 +248,12 @@ object Discovery {
     // MARK: the page of a genre
 
     /** A celebration of one genre: what is hot in it, the shelves that only it has, and the best, the new and the hidden. Every title stands once. */
-    suspend fun genre(f: Filter, k: Kind): List<Rail> = Kept.of("genre-${f.name}-${k.id}", 12.0) {
+    suspend fun genre(f: Filter, k: Kind): List<Rail> = Kept.of("genre1-${f.name}-${k.id}", 12.0) {
         val day = if (k.movies) "primary_release_date" else "first_air_date"; val skip = Taste.hidden(); val quiet = if (f == Filter.anime) "" else "&without_keywords=210024"
         fun real(q: String) = q.replace("@from", "$day.gte").replace("@to", "$day.lte").replace("@new", day(-300)) + quiet
         // What makes it this genre, without how it is sorted.
-        val base = f.query(k).split("&").filter { !it.startsWith("sort_by") && !it.startsWith("vote_") }.joinToString("&"); val timed = f == Filter.fresh || f == Filter.classic
+        val base = f.query(k).split("&").filter { !it.startsWith("sort_by") && !it.startsWith("vote_") }.joinToString("&") + if (f == Filter.horror || f == Filter.thriller || f == Filter.crime || f == Filter.war || f == Filter.romance) "&without_genres=16" else ""
+        val timed = f == Filter.fresh || f == Filter.classic
         val known = if (k.movies) 1 else 4      // a series has about a quarter of the votes
         class Want(val id: String, val title: String, val query: String)
         val own = Catalog.own(f, k).mapIndexed { i, (t, q) -> Want("own$i", t, "sort_by=popularity.desc&" + real(q)) }
