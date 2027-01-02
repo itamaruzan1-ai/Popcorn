@@ -161,7 +161,8 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
     private class Shade(c: Context) : View(c) {
         private val p = Paint(); private val q = Paint(); private val o = Paint()
         override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-            fun a(x: Float) = Color.argb((x * 255).toInt(), 0, 0, 0); val t = dp(175).toFloat(); val b = dp(225).toFloat()
+            fun a(x: Float) = Color.argb((x * 255).toInt(), 0, 0, 0)
+            val t = dp(175).toFloat(); val b = dp(225).toFloat()
             p.shader = LinearGradient(0f, 0f, 0f, t, intArrayOf(a(.74f), a(.5f), a(.2f), a(0f)), floatArrayOf(0f, .4f, .74f, 1f), Shader.TileMode.CLAMP)
             q.shader = LinearGradient(0f, h - b, 0f, h.toFloat(), intArrayOf(a(0f), a(.22f), a(.55f), a(.86f)), floatArrayOf(0f, .28f, .62f, 1f), Shader.TileMode.CLAMP)
             val m = Matrix().apply { setScale(1f, .46f, w.toFloat(), 0f) }
