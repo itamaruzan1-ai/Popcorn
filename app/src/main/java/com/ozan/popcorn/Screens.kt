@@ -304,7 +304,8 @@ class HubScreen(a: MainActivity, private val hub: Hub, private val brand: Brand?
 private class Mood(color: Int) : android.graphics.drawable.Drawable() {
     private val c = color and 0xFFFFFF; private val head = android.graphics.Paint(); private val foot = android.graphics.Paint()
     override fun onBoundsChange(b: android.graphics.Rect) {
-        fun a(f: Float) = c or ((f * 255).toInt() shl 24); val w = b.width().toFloat(); val h = b.height().toFloat(); val tile = android.graphics.Shader.TileMode.CLAMP
+        fun a(f: Float) = c or ((f * 255).toInt() shl 24)
+        val w = b.width().toFloat(); val h = b.height().toFloat(); val tile = android.graphics.Shader.TileMode.CLAMP
         head.shader = android.graphics.RadialGradient(w * 0.86f, -h * 0.12f, w * 0.72f, intArrayOf(a(.40f), a(.24f), a(.09f), a(0f)), floatArrayOf(0f, .35f, .68f, 1f), tile)
         foot.shader = android.graphics.RadialGradient(w * 0.08f, h * 1.16f, w * 0.52f, intArrayOf(a(.22f), a(.08f), a(0f)), floatArrayOf(0f, .55f, 1f), tile)
         head.isDither = true; foot.isDither = true
