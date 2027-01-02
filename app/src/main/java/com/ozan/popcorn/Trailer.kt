@@ -14,6 +14,9 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
@@ -26,7 +29,20 @@ import java.util.Calendar
 object Trailers {
     class Clip(val key: String, val hebrew: Boolean)
     private class Found(val key: String, val title: String, val channel: String, val seconds: Int, val year: Int, val order: Int)
-    private val kept = HashMap<String, List<Clip>>()
+    private val kept = java.util.concurrent.ConcurrentHashMap<String, List<Clip>>()
+    /** What was found stays for some days: the search is what takes longest. */
+    private val times = java.util.concurrent.ConcurrentHashMap<String, Long>(); private var file: java.io.File? = null
+    fun init(c: android.content.Context) {
+        val f = java.io.File(c.cacheDir, "trailers.json"); file = f; val now = System.currentTimeMillis()
+        runCatching { JSONObject(f.readText()).let { j -> j.keys().forEach { k -> val o = j.getJSONObject(k); val at = o.getLong("t")
+            if (now - at < 5 * 86_400_000L) { times[k] = at; kept[k] = o.getJSONArray("c").objects().map { Clip(it.getString("k"), it.optBoolean("h")) } } } } }
+    }
+    fun known(t: Title) = kept[t.key]
+    @Synchronized private fun save() {
+        val f = file ?: return; val j = JSONObject()
+        times.entries.sortedByDescending { it.value }.take(400).forEach { (k, at) -> kept[k]?.let { l -> j.put(k, JSONObject().put("t", at).put("c", JSONArray(l.map { JSONObject().put("k", it.key).put("h", it.hebrew) }))) } }
+        runCatching { val n = java.io.File(f.path + ".new"); n.writeText(j.toString()); n.renameTo(f) }
+    }
 
     /** The best first. The next one is for a clip that may be shown only on YouTube itself. */
     suspend fun of(t: Title, d: JSONObject?): List<Clip> {
@@ -34,7 +50,7 @@ object Trailers {
         val known = known(d)
         val searched = if (t.israeli) emptyList() else search(t, d)
         val out = (known.filter { it.hebrew } + searched + known.filter { !it.hebrew }.take(3)).distinctBy { it.key }
-        if (out.isNotEmpty()) kept[t.key] = out
+        if (out.isNotEmpty()) { kept[t.key] = out; if (searched.isNotEmpty() || t.israeli) { times[t.key] = System.currentTimeMillis(); save() } }
         return out
     }
 
@@ -49,11 +65,10 @@ object Trailers {
         val english = if (original.any { it in 'a'..'z' || it in 'A'..'Z' }) original else ""
         val found = LinkedHashMap<String, Found>()
         val asks = listOfNotNull("${t.name} טריילר מתורגם ${t.year ?: ""}", english.ifEmpty { null }?.let { "$it ${t.year ?: ""} טריילר מתורגם לעברית" })
-        for (q in asks) {
-            val page = Net.text("https://www.youtube.com/results?hl=en&search_query=" + URLEncoder.encode(q.trim(), "UTF-8"),
-                mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", "Accept-Language" to "en", "Cookie" to "SOCS=CAI")) ?: continue
-            read(page).forEach { f -> found.putIfAbsent(f.key, f) }
-        }
+        // Both at once, and in their order.
+        val pages = coroutineScope { asks.map { q -> async { Net.text("https://www.youtube.com/results?hl=en&search_query=" + URLEncoder.encode(q.trim(), "UTF-8"),
+                mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", "Accept-Language" to "en", "Cookie" to "SOCS=CAI"))?.let(::read) } }.awaitAll() }
+        pages.filterNotNull().forEach { l -> l.forEach { f -> found.putIfAbsent(f.key, f) } }
         return found.values.mapNotNull { f -> score(f, t, english)?.let { it to f } }.sortedByDescending { it.first }.take(4).onEach { (s, f) -> android.util.Log.i("Popcorn", "found $s ${f.key} ${f.seconds}s ${f.year} ${f.channel}: ${f.title}") }.map { Clip(it.second.key, true) }
     }
 
@@ -195,6 +210,8 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
 /** The page is YouTube's own. Only its video is asked how it goes. */
 const val TRAILER_EYES = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0;function V(){return document.querySelector('video')}
 window.toggle=function(){var v=V();if(v){v.paused?v.play():v.pause()}};window.jump=function(s){var v=V();if(v)v.currentTime=Math.max(0,v.currentTime+s)};
+window.still=function(){window.hush=1;var v=V();if(v)v.pause()};
+window.other=function(k){var p=document.getElementById('movie_player');if(!p||!p.loadVideoById)return 0;last=-9;n=0;window.hush=0;p.loadVideoById(k);return 1};
 setInterval(function(){var e=document.querySelector('.ytp-error');if(e&&e.offsetHeight>0){if(last!=-5){last=-5;console.log('refused: '+e.innerText);app.bad()}return}
-var v=V();if(!v)return;if(window.quiet)v.muted=true;n++;if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
+var v=V();if(!v)return;if(window.hush){if(!v.paused)v.pause();last=-9;n=0;return}if(window.quiet)v.muted=true;n++;if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
 var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""

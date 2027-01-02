@@ -118,7 +118,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
             if (now && !was) lift() else if (was && !now) teaser.stop()
         }
     }
-    private fun lift() { board.title?.let { t -> teaser.want(t, 1600, { if (a.top === this && grid.selectedPosition <= 0) board.place(view) else null }, board::film) } }
+    private fun lift() { board.title?.let { t -> teaser.want(t, 700, { if (a.top === this && grid.selectedPosition <= 0) board.place(view) else null }, board::film) } }
 
     override fun shown(first: Boolean) {
         if (!first) { build(); refresh(); return }

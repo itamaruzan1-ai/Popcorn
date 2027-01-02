@@ -10,7 +10,7 @@ import coil.memory.MemoryCache
 class App : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
-        Net.init(cacheDir); Store.init(this); Kept.init(this); Catalog.init(this); Taste.init(this); Turn.init(this)
+        Net.init(cacheDir); Store.init(this); Kept.init(this); Catalog.init(this); Taste.init(this); Turn.init(this); Trailers.init(this)
         Prefs.init(this); Voice.init(); Addons.init(this); Gemini.init(this); Link.init(this); HomeRow.init(this)
     }
 

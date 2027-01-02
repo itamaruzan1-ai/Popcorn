@@ -139,6 +139,13 @@ object Stickers {
 
     private val drawn = HashMap<String, Bitmap>()
     /** A picture of its own when there is one (sticker_comedy.png), else our line icon, in a soft run of colors. */
+    private val shades = HashMap<String, Bitmap>()
+    fun shadow(c: Context, s: Sticker, side: Int): Bitmap = shades.getOrPut("${s.name} $side") {
+        val p = picture(c, s, side); val edge = side / 2; val b = Bitmap.createBitmap(side + 2 * edge, side + 2 * edge, Bitmap.Config.ARGB_8888); val at = IntArray(2)
+        val soft = p.extractAlpha(Paint().apply { maskFilter = android.graphics.BlurMaskFilter(side / 5f, android.graphics.BlurMaskFilter.Blur.NORMAL) }, at)
+        Canvas(b).apply { val k = Paint().apply { color = Color.BLACK; alpha = 190 }; drawBitmap(soft, (edge + at[0]).toFloat(), (edge + at[1]).toFloat(), k); drawBitmap(soft, (edge + at[0]).toFloat(), (edge + at[1]).toFloat(), k) }
+        b
+    }
     fun picture(c: Context, s: Sticker, side: Int): Bitmap = drawn.getOrPut(s.name) {
         val b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888); val k = Canvas(b)
         @SuppressLint("DiscouragedApi") val own = c.resources.getIdentifier("sticker_" + s.name, "drawable", c.packageName)
@@ -262,8 +269,10 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
         val side = dp(18); val most = full * 0.48f; val said = TextUtils.ellipsize(s.text, mid, most, TextUtils.TruncateAt.END).toString(); val tw = mid.measureText(said); val high = dp(29).toFloat()
         // Folded, the plate closes around the icon.
         val wide = (tw + side + dp(26)) + (high - (tw + side + dp(26))) * tuck
-        plain.color = Color.BLACK; plain.alpha = a * 200 / 255; k.drawRoundRect(x, foot - high, x + wide, foot, dp(6).toFloat(), dp(6).toFloat(), plain)
+        plain.color = Color.BLACK; plain.alpha = (a * 200 / 255 * (1 - tuck)).toInt(); k.drawRoundRect(x, foot - high, x + wide, foot, dp(6).toFloat(), dp(6).toFloat(), plain)
         if (tuck < 1) { k.save(); k.clipRect(x, foot - high, x + max(0f, wide - side - dp(10)), foot); mid.alpha = (a * max(0f, 1 - tuck * 1.6f)).toInt(); k.drawText(said, x + dp(10), foot - high / 2 - (mid.descent() + mid.ascent()) / 2, mid); k.restore() }
+        // Without the plate, only a soft shadow, so that it is also seen on snow.
+        if (tuck > 0) { plain.alpha = (a * tuck).toInt(); val g = Stickers.shadow(context, s, side); val d = (g.width - side) / 2f; k.drawBitmap(g, x + wide - side - dp(9) + (dp(9) - (high - side) / 2) * tuck - d, foot - high / 2 - side / 2 - d, plain) }
         plain.alpha = a; k.drawBitmap(Stickers.picture(context, s, side), x + wide - side - dp(9) + (dp(9) - (high - side) / 2) * tuck, foot - high / 2 - side / 2, plain)
     }
 }
@@ -295,15 +304,18 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
     companion object { private var walled = 0 }
     private var web: WebView? = null; private var job: Job? = null; private var plays: ((Boolean) -> Unit)? = null; private var on = false; private var clips: List<Trailers.Clip> = emptyList(); private var at = 0; private var turn = 0
     private val late = Runnable { next() }
+    /** The player of YouTube is open and its clip stands: another one starts in it at once, with no page to load. */
+    private var warm = false; private var words = false; private var asked = 0L
     init { visibility = View.INVISIBLE; roundCorners(dp(8)); setBackgroundColor(Color.BLACK); layoutDirection = View.LAYOUT_DIRECTION_LTR }
 
     /** After a moment of standing on it. `place`: where in this page, asked only then, when everything has come to rest. */
-    fun want(t: Title, wait: Long = 1100, place: () -> RectF?, say: (Boolean) -> Unit) {
+    fun want(t: Title, wait: Long = 450, place: () -> RectF?, say: (Boolean) -> Unit) {
         stop(); if (!Prefs.flag("teasers", true) || walled >= 2) return
         job = scope.launch {
             delay(wait)
-            val found = withContext(Dispatchers.IO) { runCatching { Trailers.of(t, Said.details(t)) }.getOrDefault(emptyList()) }; if (found.isEmpty()) return@launch
-            val r = place() ?: return@launch
+            asked = android.os.SystemClock.uptimeMillis()
+            val found = Trailers.known(t) ?: withContext(Dispatchers.IO) { runCatching { Trailers.of(t, Said.details(t)) }.getOrDefault(emptyList()) }; if (found.isEmpty()) return@launch
+            var r = place(); var tries = 0; while (r == null && tries++ < 6) { delay(120); r = place() }; if (r == null) return@launch
             clips = found; at = 0; plays = say
             (layoutParams as LayoutParams).let { it.gravity = Gravity.TOP or Gravity.LEFT; it.width = r.width().toInt(); it.height = r.height().toInt(); it.leftMargin = r.left.toInt(); it.topMargin = r.top.toInt(); layoutParams = it }
             val w = web ?: runCatching { make() }.getOrNull() ?: return@launch
@@ -313,7 +325,11 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
         }
     }
     private fun load() {
-        on = false; removeCallbacks(late); postDelayed(late, 12_000); val c = clips.getOrNull(at) ?: return stop(); turn++
+        on = false; removeCallbacks(late); postDelayed(late, 12_000); val c = clips.getOrNull(at) ?: return stop(); turn++; val w = web ?: return stop()
+        if (warm && words == !c.hebrew) { val n = turn; w.evaluateJavascript("window.quiet=${if (Prefs.flag("teaserSound", true)) 0 else 1};var v=document.querySelector('video');if(v&&!window.quiet)v.muted=false;window.other?window.other('${c.key}'):0") { if (n == turn && it != "1") fresh(c) } } else fresh(c)
+    }
+    private fun fresh(c: Trailers.Clip) {
+        warm = false; words = !c.hebrew
         web?.loadUrl("https://www.youtube.com/embed/${c.key}?autoplay=1&controls=0&rel=0&fs=0&disablekb=1&iv_load_policy=3&playsinline=1&hl=he${if (c.hebrew) "" else "&cc_lang_pref=he&cc_load_policy=1"}", mapOf("Referer" to "https://com.ozan.popcorn/"))
     }
     private fun next() { if (plays == null) return; if (at + 1 < min(2, clips.size)) { at++; load() } else stop() }
@@ -321,7 +337,12 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
         w.settings.javaScriptEnabled = true; w.settings.mediaPlaybackRequiresUserGesture = false; w.settings.domStorageEnabled = true; w.setBackgroundColor(Color.BLACK); w.isFocusable = false
         w.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         w.webChromeClient = object : WebChromeClient() { override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { if ("state" in m.message() || "wall" in m.message() || "refused" in m.message()) android.util.Log.i("Popcorn", "teaser: " + m.message().take(200)); return true }; override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) }
-        w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: WebView, url: String?) { if (plays != null) { if (!Prefs.flag("teaserSound", true)) v.evaluateJavascript("window.quiet=1", null); v.evaluateJavascript(TRAILER_EYES, null) } } }
+        w.webViewClient = object : android.webkit.WebViewClient() { 
+            // As soon as there is a page, and not only when the last of it is here: on a streamer that is seconds later.
+            override fun onPageCommitVisible(v: WebView, url: String?) = eyes(v)
+            override fun onPageFinished(v: WebView, url: String?) = eyes(v)
+            private fun eyes(v: WebView) { if (plays != null) { if (!Prefs.flag("teaserSound", true)) v.evaluateJavascript("window.quiet=1", null); v.evaluateJavascript(TRAILER_EYES, null) } }
+        }
         w.addJavascriptInterface(Ears(), "app"); addView(w, LayoutParams(MATCH, MATCH)); web = w
     }
     private inner class Ears {
@@ -331,15 +352,18 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
         @JavascriptInterface fun wall() { post { walled++; stop() } }
         @JavascriptInterface fun bad() { val n = turn; post { if (n == turn) next() } }
     }
-    private fun heard(s: Int) { when (s) { 1 -> if (!on && plays != null) { on = true; walled = 0; removeCallbacks(late); plays?.invoke(true) }; 0 -> if (on) stop() } }
+    private fun heard(s: Int) { when (s) { 1 -> if (!on && plays != null) { on = true; warm = true; walled = 0; removeCallbacks(late); android.util.Log.i("Popcorn", "teaser: plays after ${android.os.SystemClock.uptimeMillis() - asked} ms"); plays?.invoke(true) }; 0 -> if (on) stop() } }
 
     /** Back to the picture. */
     fun stop() {
         job?.cancel(); job = null; removeCallbacks(late); val p = plays; plays = null; turn++
         if (on) { on = false; p?.invoke(false); web?.evaluateJavascript("var v=document.querySelector('video');if(v)v.pause()", null); val n = turn; postDelayed({ if (n == turn) leave() }, 280) } else leave()
     }
-    private fun leave() { visibility = View.INVISIBLE; web?.let { it.stopLoading(); it.loadUrl("about:blank"); it.onPause() } }
-    fun close() { stop(); web?.let { removeView(it); it.destroy() }; web = null }
+    private fun leave() {
+        visibility = View.INVISIBLE; val w = web ?: return
+        if (warm) w.evaluateJavascript("window.still&&window.still()", null) else { w.stopLoading(); w.loadUrl("about:blank"); w.onPause() }
+    }
+    fun close() { stop(); warm = false; web?.let { removeView(it); it.destroy() }; web = null }
 }
 
 // MARK: - the great picture at the head
@@ -388,7 +412,7 @@ class Billboard(private val a: MainActivity, private val scope: CoroutineScope, 
         small = on; if (marks.childCount > 0) { android.transition.TransitionManager.beginDelayedTransition(marks, android.transition.ChangeBounds().setDuration(long)); fold() }
     }
     private var small = false
-    private fun fold() { for (i in 0 until marks.childCount) (marks.getChildAt(i) as? TextView)?.let { v -> v.text = if (small) "" else v.tag as? String ?: v.text; v.compoundDrawablePadding = if (small) 0 else dp(7); v.setPadding(dp(if (small) 6 else 9), dp(6), dp(if (small) 6 else 11), dp(6)) } }
+    private fun fold() { for (i in 0 until marks.childCount) (marks.getChildAt(i) as? TextView)?.let { v -> v.background?.alpha = if (small) 0 else 255; v.text = if (small) "" else v.tag as? String ?: v.text; v.compoundDrawablePadding = if (small) 0 else dp(7); v.setPadding(dp(if (small) 6 else 9), dp(6), dp(if (small) 6 else 11), dp(6)) } }
     fun place(over: View): RectF? { if (!box.isAttachedToWindow || box.width == 0) return null; val p = IntArray(2); box.getLocationInWindow(p); val q = IntArray(2); over.getLocationInWindow(q); return RectF(0f, 0f, box.width.toFloat(), box.height.toFloat()).apply { offset((p[0] - q[0]).toFloat(), (p[1] - q[1]).toFloat()) } }
 
     fun show(t: Title) {
