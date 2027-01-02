@@ -332,7 +332,7 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
     }
     private fun load() {
         on = false; removeCallbacks(late); postDelayed(late, 12_000); val c = clips.getOrNull(at) ?: return stop(); turn++; val w = web ?: return stop()
-        if (warm) { val n = turn; words = !c.hebrew; w.evaluateJavascript("window.words=${if (words) 1 else 0};window.quiet=${if (Prefs.flag("teaserSound", true)) 0 else 1};var v=document.querySelector('video');if(v&&!window.quiet)v.muted=false;window.other?window.other('${c.key}'):0") { if (n == turn && it != "1") fresh(c) } } else fresh(c)
+        if (warm) { val n = turn; words = !c.hebrew; w.evaluateJavascript("window.late=${Voice.of(false)};window.words=${if (words) 1 else 0};window.quiet=${if (Prefs.flag("teaserSound", true)) 0 else 1};var v=document.querySelector('video');if(v&&!window.quiet)v.muted=false;window.other?window.other('${c.key}'):0") { if (n == turn && it != "1") fresh(c) } } else fresh(c)
     }
     private fun fresh(c: Trailers.Clip) {
         warm = false; words = !c.hebrew
@@ -347,7 +347,7 @@ class Teaser(private val a: MainActivity, private val scope: CoroutineScope) : F
             // As soon as there is a page, and not only when the last of it is here: on a streamer that is seconds later.
             override fun onPageCommitVisible(v: WebView, url: String?) = eyes(v)
             override fun onPageFinished(v: WebView, url: String?) = eyes(v)
-            private fun eyes(v: WebView) { if (plays != null) { if (!Prefs.flag("teaserSound", true)) v.evaluateJavascript("window.quiet=1", null); v.evaluateJavascript("window.words=${if (words) 1 else 0}", null); v.evaluateJavascript(TRAILER_EYES, null) } }
+            private fun eyes(v: WebView) { if (plays != null) { if (!Prefs.flag("teaserSound", true)) v.evaluateJavascript("window.quiet=1", null); v.evaluateJavascript("window.late=${Voice.of(false)};window.words=${if (words) 1 else 0}", null); v.evaluateJavascript(TRAILER_EYES, null) } }
         }
         w.addJavascriptInterface(Ears(), "app"); addView(w, LayoutParams(MATCH, MATCH)); web = w
     }

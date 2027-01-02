@@ -32,16 +32,22 @@ import kotlin.math.roundToInt
 class TimeBar(c: Context) : View(c) {
     var length = 0.0; var time = 0.0; var ready = 0.0; var goal: Double? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    init { isFocusable = true; layoutDirection = LAYOUT_DIRECTION_LTR; contentDescription = "פס הזמן"; setOnFocusChangeListener { _, _ -> invalidate() } }
+    /** 0: thin and quiet, 1: who stands on it can pull it. */
+    private var lit = 0f; private var run: android.animation.ValueAnimator? = null
+    init {
+        isFocusable = true; layoutDirection = LAYOUT_DIRECTION_LTR; contentDescription = "פס הזמן"
+        setOnFocusChangeListener { _, on -> run?.cancel(); run = android.animation.ValueAnimator.ofFloat(lit, if (on) 1f else 0f).apply { duration = Hud.SWIFT; interpolator = DecelerateInterpolator(); addUpdateListener { lit = it.animatedValue as Float; invalidate() }; start() } }
+    }
     override fun onDraw(c: Canvas) {
-        val side = dp(8).toFloat(); val h = dp(if (isFocused) 6 else 4).toFloat(); val y = height / 2f; val w = width - 2 * side
-        fun bar(to: Double, color: Int) { p.color = color; if (to > 0) c.drawRoundRect(side, y - h / 2, side + (w * to.coerceIn(0.0, 1.0)).toFloat().coerceAtLeast(h), y + h / 2, h / 2, h / 2, p) }
+        // The line reaches both ends, so that the times stand equally near on either side. The knob may go over them.
+        val d = resources.displayMetrics.density; val h = (2.6f + 1.9f * lit) * d; val y = height / 2f; val w = width.toFloat()
+        fun bar(to: Double, color: Int) { p.color = color; if (to > 0) c.drawRoundRect(0f, y - h / 2, (w * to.coerceIn(0.0, 1.0)).toFloat().coerceAtLeast(h), y + h / 2, h / 2, h / 2, p) }
         bar(1.0, 0x52FFFFFF)
         if (length <= 0) return
         bar(ready / length, 0x94FFFFFF.toInt()); val at = (goal ?: time) / length
         bar(at, RED)
-        // Only who stands on it can pull it. While it is pulled the picture above tells more than the knob.
-        if (isFocused) { val x = side + (w * at.coerceIn(0.0, 1.0)).toFloat(); p.color = 0x59E5283A; c.drawCircle(x, y, dp(if (goal == null) 11 else 8).toFloat(), p); p.color = Color.WHITE; c.drawCircle(x, y, if (goal == null) dp(7).toFloat() else dp(11) / 2f, p) }
+        // While it is pulled the picture above tells more than the knob.
+        if (lit > 0) { p.color = Color.WHITE; c.drawCircle((w * at.coerceIn(0.0, 1.0)).toFloat(), y, (if (goal == null) 6.5f else 5.5f) * d * lit, p) }
     }
 }
 
@@ -91,7 +97,7 @@ class Reel(c: Context, private val picture: (Int) -> Bitmap?) : View(c) {
 @SuppressLint("ViewConstructor")
 class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : FrameLayout(c) {
     interface Does { fun leave(); fun restart(); fun next(); fun episodes(); fun sources(); fun more(); fun words(); fun sound(); fun light(mode: Int); fun choosing(); fun toggle() }
-    companion object { const val DUB = "מדובב"; const val FADE = 220L; /** From here up nothing of the keys is in the way of the words. */ const val CLEAR = 124 }
+    companion object { /** Eight of a hundred of the screen, on both sides of the line. */ const val EDGE = 77; const val DUB = "מדובב"; const val FADE = 220L; const val SWIFT = 150L; /** From here up nothing of the keys is in the way of the words. */ const val CLEAR = 133 }
 
     /** SHOWN, or nothing at all, or in a long pause only whose film it is. */
     enum class Look { HIDDEN, SHOWN, REST }
@@ -109,13 +115,15 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
     private val rest = FrameLayout(c).apply { clipChildren = false; clipToPadding = false; alpha = 0f; visibility = GONE }
 
     val bar = TimeBar(c); val reel = Reel(c, picture).apply { alpha = 0f; visibility = GONE }
-    private val past = c.label(14f, Color.WHITE, R.font.rubik_medium).apply { soft(); textDirection = TEXT_DIRECTION_LTR }; private val ahead = c.label(14f, Color.WHITE, R.font.rubik_medium).apply { soft(); textDirection = TEXT_DIRECTION_LTR }
+    // Every digit is equally wide, so nothing trembles while the film runs.
+    private fun digits() = context.label(15.7f, Color.WHITE, R.font.rubik_medium).apply { soft(); textDirection = TEXT_DIRECTION_LTR; fontFeatureSettings = "tnum" }
+    private val past = digits(); private val ahead = digits()
     private val clock = c.label(13.75f, 0xB3FFFFFF.toInt(), R.font.rubik_medium).apply { soft() }
     private val tip = c.label(13f, Color.WHITE, R.font.rubik_medium).apply { soft(); alpha = 0f }
     private val play = ImageView(c).apply {
-        isFocusable = true; isClickable = true; scaleType = ImageView.ScaleType.CENTER_INSIDE; setPadding(dp(11), dp(11), dp(11), dp(11))
-        background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(23).toFloat())); addState(intArrayOf(), rounded(0x2EFFFFFF, dp(23).toFloat(), dp(1), 0x40FFFFFF)) }
-        imageTintList = tint(); setOnClickListener { does.toggle() }; setOnFocusChangeListener { v, on -> v.animate().scaleX(if (on) 1.08f else 1f).scaleY(if (on) 1.08f else 1f).setDuration(140).start() }
+        isFocusable = true; isClickable = true; scaleType = ImageView.ScaleType.CENTER_INSIDE; setPadding(dp(12), dp(12), dp(12), dp(12)); outlineProvider = null
+        background = android.graphics.drawable.StateListDrawable().apply { setEnterFadeDuration(SWIFT.toInt()); setExitFadeDuration(SWIFT.toInt()); addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, dp(27).toFloat())); addState(intArrayOf(), rounded(0x2EFFFFFF, dp(27).toFloat(), dp(1), 0x40FFFFFF)) }
+        imageTintList = tint(); setOnClickListener { does.toggle() }
     }
     private val actions = listOf(action(R.drawable.ic_leave, "חזרה") { does.leave() }, action(R.drawable.ic_replay, "מההתחלה") { does.restart() }, action(R.drawable.ic_skip, "הפרק הבא") { does.next() }, action(R.drawable.ic_episodes, "פרקים") { does.episodes() },
         action(R.drawable.ic_sources, "מקורות") { does.sources() }, action(R.drawable.ic_more, "אפשרויות") { does.more() })
@@ -177,10 +185,10 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         private val first = what?.let { c.label(13.5f, Color.WHITE, R.font.rubik_medium).apply { text = it } }
         private val line = View(c).apply { setBackgroundColor(0x4DFFFFFF) }; private val second = c.label(13.5f, 0xBFFFFFFF.toInt(), R.font.rubik_medium)
         init {
-            gravity = Gravity.CENTER; isFocusable = true; isClickable = true; contentDescription = what ?: "מצב אווירה"; val h = dp(17).toFloat()
+            gravity = Gravity.CENTER; isFocusable = true; isClickable = true; contentDescription = what ?: "מצב אווירה"; val h = dp(15).toFloat()
             background = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused), rounded(Color.WHITE, h)); addState(intArrayOf(), rounded(0x2EFFFFFF, h, dp(1), 0x38FFFFFF)) }
-            addView(sign, LayoutParams(dp(if (what == null) 20 else 17), dp(if (what == null) 20 else 17)))
-            if (first != null) { setPadding(dp(15), 0, dp(15), 0); addView(first, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) }); addView(line, LayoutParams(dp(1), dp(13)).apply { marginStart = dp(10); marginEnd = dp(10) }); addView(second) }
+            addView(sign, LayoutParams(dp(if (what == null) 18 else 16), dp(if (what == null) 18 else 16)))
+            if (first != null) { setPadding(dp(14), 0, dp(14), 0); addView(first, LayoutParams(WRAP, WRAP).apply { marginStart = dp(8) }); addView(line, LayoutParams(dp(1), dp(13)).apply { marginStart = dp(10); marginEnd = dp(10) }); addView(second) }
             setOnClickListener { click() }
             setOnFocusChangeListener { v, on ->
                 if (on) below = v; val k = if (on) 1.06f else 1f; v.animate().scaleX(k).scaleY(k).setDuration(140).start(); val t = if (on) NIGHT else Color.WHITE
@@ -238,13 +246,12 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         rest.addView(tip, LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.LEFT).apply { topMargin = dp(69) })
         rest.addView(LinearLayout(c).apply {
             layoutDirection = LAYOUT_DIRECTION_LTR; gravity = Gravity.CENTER_VERTICAL; clipChildren = false
-            addView(play, LinearLayout.LayoutParams(dp(46), dp(46))); addView(past, LinearLayout.LayoutParams(dp(64), WRAP).apply { marginStart = dp(14) }); addView(bar, LinearLayout.LayoutParams(0, dp(30), 1f)); addView(ahead, LinearLayout.LayoutParams(dp(64), WRAP).apply { marginStart = dp(6) })
-        }, LayoutParams(MATCH, dp(46), Gravity.BOTTOM).apply { leftMargin = dp(46); rightMargin = dp(48); bottomMargin = dp(67) })
-        ahead.gravity = Gravity.RIGHT; ahead.textAlignment = TEXT_ALIGNMENT_GRAVITY; past.gravity = Gravity.LEFT; past.textAlignment = TEXT_ALIGNMENT_GRAVITY
-        rest.addView(LinearLayout(c).apply { clipChildren = false; gravity = Gravity.CENTER; addView(words, LinearLayout.LayoutParams(WRAP, dp(34))); addView(sound, LinearLayout.LayoutParams(WRAP, dp(34)).apply { marginStart = dp(9); marginEnd = dp(9) }); addView(FrameLayout(c).apply { clipChildren = false; clipToPadding = false; addView(halo, LayoutParams(dp(34), dp(34))); addView(lamp, LayoutParams(dp(34), dp(34))) }, LinearLayout.LayoutParams(dp(34), dp(34))) },
+            addView(play, LinearLayout.LayoutParams(dp(53), dp(53))); addView(past, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(22) }); addView(bar, LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(13); marginEnd = dp(13) }); addView(ahead, LinearLayout.LayoutParams(WRAP, WRAP))
+        }, LayoutParams(MATCH, dp(53), Gravity.BOTTOM).apply { leftMargin = dp(EDGE); rightMargin = dp(EDGE); bottomMargin = dp(72) })
+        rest.addView(LinearLayout(c).apply { clipChildren = false; gravity = Gravity.CENTER; addView(words, LinearLayout.LayoutParams(WRAP, dp(29))); addView(sound, LinearLayout.LayoutParams(WRAP, dp(29)).apply { marginStart = dp(9); marginEnd = dp(9) }); addView(FrameLayout(c).apply { clipChildren = false; clipToPadding = false; addView(halo, LayoutParams(dp(29), dp(29))); addView(lamp, LayoutParams(dp(29), dp(29))) }, LinearLayout.LayoutParams(dp(29), dp(29))) },
             LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(23) })
-        rest.addView(clock, LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.RIGHT).apply { rightMargin = dp(48); bottomMargin = dp(31) })
-        rest.addView(reel, LayoutParams(MATCH, dp(126), Gravity.BOTTOM).apply { bottomMargin = dp(117) })
+        rest.addView(clock, LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.RIGHT).apply { rightMargin = dp(EDGE); bottomMargin = dp(29) })
+        rest.addView(reel, LayoutParams(MATCH, dp(126), Gravity.BOTTOM).apply { bottomMargin = dp(127) })
         addView(rest, LayoutParams(MATCH, MATCH))
         addView(menu, LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.LEFT))
         emblem.addView(logo, LinearLayout.LayoutParams(dp(230), dp(78))); emblem.addView(besides, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(8) })
@@ -285,7 +292,7 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         v.animate().cancel(); if (to > 0) v.visibility = VISIBLE
         v.animate().alpha(to).setDuration(FADE).withEndAction { if (gone && to == 0f) v.visibility = GONE }.start()
     }
-    fun show(focus: View = bar) { if (look != Look.SHOWN) { look = Look.SHOWN; fade(shade, 1f); fade(who, 1f); fade(emblem, 0f, true); fade(tech, 1f); fade(rest, 1f, true) }; focus.requestFocus() }
+    fun show(line: Boolean) { val focus = if (line) bar else play; if (look != Look.SHOWN) { look = Look.SHOWN; fade(shade, 1f); fade(who, 1f); fade(emblem, 0f, true); fade(tech, 1f); fade(rest, 1f, true) }; focus.requestFocus() }
     fun hide() { if (look == Look.HIDDEN) return; look = Look.HIDDEN; close(false); scenes(false); fade(emblem, 0f, true); fade(shade, 0f); fade(who, 0f); fade(rest, 0f, true) }
     /** A long pause: the picture, the words, and softly the name. */
     fun rest() { if (look == Look.REST) return; look = Look.REST; close(false); scenes(false); slow { fade(shade, 0.45f); fade(who, if (drawn) 0f else 0.8f); if (drawn) fade(emblem, 0.92f); fade(tech, 0f); fade(rest, 0f, true) } }

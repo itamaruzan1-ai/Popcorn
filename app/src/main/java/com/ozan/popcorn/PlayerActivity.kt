@@ -354,9 +354,10 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     /** In a pause the keys leave too, and the name of the film stays. */
     private val leaveKeys = Runnable { if (goal == null && panel.visibility != View.VISIBLE && sitting?.stage == Stage.ON) { if (sitting?.paused == true) { hud.rest(); root.requestFocus(); lift() } else hideKeys() } else if (goal != null) linger() }
     private fun linger() { hands.removeCallbacks(leaveKeys); hands.postDelayed(leaveKeys, 5000) }
-    private fun showKeys() {
+    /** The focus stands on the key that plays. Only who jumps stands on the line at once. */
+    private fun showKeys(line: Boolean = false) {
         if (sitting?.stage != Stage.ON) return
-        val s = sitting!!; hud.show(); painted = ""; paint(); lift(); linger()
+        val s = sitting!!; hud.show(line); painted = ""; paint(); lift(); linger()
         // Ready before the line moves.
         if (!glimpse.open && s.length > 60) glimpse.begin(s.light(), s.length)
     }
@@ -377,7 +378,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         val step = Prefs.jump * when { held > 40 -> 12; held > 22 -> 6; held > 8 -> 3; else -> 1 }
         goal = ((goal ?: s.time) + sign * step).coerceIn(0.0, max(0.0, s.length - 1))
         hands.removeCallbacks(settle); hands.removeCallbacks(arrive); hands.postDelayed(arrive, if (glimpse.open) 1000 else 420)
-        if (!hud.shown) showKeys() else { if (!hud.bar.isFocused) hud.bar.requestFocus(); linger() }
+        if (!hud.shown) showKeys(true) else { if (!hud.bar.isFocused) hud.bar.requestFocus(); linger() }
         glimpse.look(goal!!)
         paint()
     }

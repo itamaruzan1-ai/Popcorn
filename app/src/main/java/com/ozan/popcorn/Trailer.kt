@@ -182,7 +182,7 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
         w.webViewClient = object : android.webkit.WebViewClient() { 
             override fun onPageCommitVisible(v: WebView, url: String?) = eyes(v)
             override fun onPageFinished(v: WebView, url: String?) = eyes(v)
-            private fun eyes(v: WebView) { v.evaluateJavascript("window.words=${if (clips[at].hebrew) 0 else 1}", null); v.evaluateJavascript(TRAILER_EYES, null) }
+            private fun eyes(v: WebView) { v.evaluateJavascript("window.late=${Voice.of(false)};window.words=${if (clips[at].hebrew) 0 else 1}", null); v.evaluateJavascript(TRAILER_EYES, null) }
         }
         w.addJavascriptInterface(Ears(), "app");
         // Always on the screen: a page that isn't seen doesn't start a video by itself. Until it plays a dark sheet lies over it.
@@ -221,8 +221,23 @@ class TrailerScreen(a: MainActivity, private val t: Title, private val clips: Li
 /** The page is YouTube's own. Only its video is asked how it goes. */
 const val TRAILER_EYES = """(function(){if(window.pop)return;window.pop=1;var last=-9,n=0,wall=0,told=0;function V(){return document.querySelector('video')}
 var st=document.createElement('style');st.textContent='[data-pop]{opacity:0!important}.ytp-caption-segment{background:transparent!important;color:#fff!important;font-family:Arial,"Noto Sans Hebrew",sans-serif!important;font-weight:700!important;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 3px #000,1px 0 2px #000,-1px 0 2px #000!important}';(document.head||document.documentElement).appendChild(st);
+var ring=[],pool=[],seenL=null,draws=0,since=0,slowL=0;
+function lagging(){return window.late>0&&!window.dull&&!window.quiet}
+function place(v){for(var i=0;i<pool.length;i++){var c=pool[i].style;c.left=v.style.left||0;c.top=v.style.top||0;c.width=v.style.width||'100%';c.height=v.style.height||'100%'}}
+function clearLag(){ring=[];if(seenL){seenL.style.visibility='hidden';seenL=null}}
+function unlag(v){clearLag();for(var i=0;i<pool.length;i++)pool[i].remove();pool=[];if(v)v.style.opacity=''}
+function take(v){if(!lagging()){if(pool.length)unlag(v);return}
+if(v.videoWidth&&v.currentTime>0){var W=Math.min(960,Math.max(480,Math.round(v.clientWidth*(window.devicePixelRatio||1)))),H=Math.round(W*v.videoHeight/v.videoWidth),c=null;
+for(var i=0;i<pool.length;i++)if(pool[i]!==seenL&&ring.every(function(r){return r.c!==pool[i]})){c=pool[i];break}
+if(!c&&pool.length<Math.ceil(window.late/33)+3){c=document.createElement('canvas');c.setAttribute('data-late','1');c.style.cssText='position:absolute;visibility:hidden;pointer-events:none;object-fit:contain';v.parentElement.insertBefore(c,v.nextSibling);pool.push(c);place(v)}
+if(c){if(c.width!=W||c.height!=H){c.width=W;c.height=H}try{c.getContext('2d',{alpha:false}).drawImage(v,0,0,W,H);ring.push({t:performance.now(),c:c});draws++;v.style.opacity='0'}catch(x){window.dull=1;console.log('state-late no '+x);unlag(v)}}}}
+function turnL(){var now=performance.now(),r=null;while(ring.length&&ring[0].t+window.late<=now)r=ring.shift();if(r){r.c.style.visibility='visible';if(seenL&&seenL!==r.c)seenL.style.visibility='hidden';seenL=r.c}requestAnimationFrame(turnL)}
+function hook(v){if(v.hooked)return;v.hooked=1;v.addEventListener('emptied',function(){clearLag();since=0});
+if(v.requestVideoFrameCallback){var f=function(){take(v);v.requestVideoFrameCallback(f)};v.requestVideoFrameCallback(f)}else{var l=-1,g=function(){if(v.currentTime!=l){l=v.currentTime;take(v)}requestAnimationFrame(g)};g()}requestAnimationFrame(turnL)}
+function watchL(v){hook(v);if(!lagging()){if(pool.length)unlag(v);return}place(v);var now=performance.now();if(v.paused||v.readyState<3||!since){since=now;draws=0;return}
+if(now-since>4000){var q=draws*1000/(now-since);since=now;draws=0;if(!window.toldL){window.toldL=1;console.log('state-late '+window.late+' fps '+q.toFixed(1))}if(q<15){if(++slowL>=2){window.dull=1;console.log('state-late too slow '+q.toFixed(1));unlag(v)}}else slowL=0}}
 function cap(y){return /caption/.test((y.className&&y.className.baseVal===undefined?y.className:'')+' '+(y.id||''))}
-function veil(y){if(/^(STYLE|SCRIPT|LINK)$/.test(y.tagName)||/(^| )(video-ads|ytp-ad)/.test(y.getAttribute('class')||''))return;if(window.words&&cap(y)){y.removeAttribute('data-pop');return}
+function veil(y){if(y.hasAttribute('data-late')||/^(STYLE|SCRIPT|LINK)$/.test(y.tagName)||/(^| )(video-ads|ytp-ad)/.test(y.getAttribute('class')||''))return;if(window.words&&cap(y)){y.removeAttribute('data-pop');return}
 if(window.words&&y.querySelector('.caption-window,.ytp-caption-window-container')){y.removeAttribute('data-pop');for(var i=0;i<y.children.length;i++)veil(y.children[i]);return}
 if(!y.hasAttribute('data-pop'))y.setAttribute('data-pop','')}
 function bare(){var v=V();if(!v)return;for(var x=v;x&&x.parentElement&&x!==document.body;x=x.parentElement){var c=x.parentElement.children;for(var i=0;i<c.length;i++)if(c[i]!==x)veil(c[i])}}
@@ -237,5 +252,5 @@ window.toggle=function(){var v=V();if(v){v.paused?v.play():v.pause()}};window.ju
 window.still=function(){window.hush=1;var v=V();if(v)v.pause()};
 window.other=function(k){var p=document.getElementById('movie_player');if(!p||!p.loadVideoById)return 0;last=-9;n=0;told=0;window.hush=0;p.loadVideoById(k);return 1};
 setInterval(function(){var e=document.querySelector('.ytp-error');if(e&&e.offsetHeight>0){if(last!=-5){last=-5;console.log('refused: '+e.innerText);app.bad()}return}
-var v=V();if(!v)return;if(window.hush){if(!v.paused)v.pause();last=-9;n=0;return}if(window.quiet)v.muted=true;n++;bare();if(!v.paused&&v.currentTime>0&&told<12)talk();if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
-var s=v.ended?0:v.paused?2:v.currentTime>0.1?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""
+var v=V();if(!v)return;if(window.hush){if(!v.paused)v.pause();last=-9;n=0;return}if(window.quiet)v.muted=true;n++;bare();watchL(v);if(!v.paused&&v.currentTime>0&&told<12)talk();if(n>9&&v.readyState==0&&!wall&&/\bbot\b|בוט/.test(document.body.innerText)){wall=1;console.log('wall');app.wall()}if(v.paused&&v.currentTime==0&&!v.ended&&n%4==1){var b=document.querySelector('.ytp-large-play-button');if(n>8&&b)b.click();else v.play().catch(function(x){console.log('play: '+x)})}
+var s=v.ended?0:v.paused?2:v.currentTime>0.1&&(!lagging()||seenL)?1:3;if(s!=last&&!(s==2&&v.currentTime==0)){last=s;console.log('state '+s);app.state(s)}app.time(v.currentTime,v.duration||0)},300)})()"""
