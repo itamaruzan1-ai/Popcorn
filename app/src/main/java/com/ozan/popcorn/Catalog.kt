@@ -97,7 +97,7 @@ object Catalog {
 
 enum class Filter(val icon: Int, val title: String) {
     israeli(R.drawable.ic_israeli, "ישראלי"), dubbed(R.drawable.ic_dubbed, "מדובבים"), comedy(R.drawable.ic_comedy, "קומדיה"), horror(R.drawable.ic_horror, "אימה"), action(R.drawable.ic_action, "אקשן"), thriller(R.drawable.ic_thriller, "מתח"),
-    crime(R.drawable.ic_crime, "פשע"), romance(R.drawable.ic_romance, "רומנטי"), scifi(R.drawable.ic_scifi, "מדע בדיוני"), animation(R.drawable.ic_animation, "מצוירים"), anime(R.drawable.ic_anime, "אנימה"), family(R.drawable.ic_family, "משפחה"),
+    crime(R.drawable.ic_crime, "פשע"), romance(R.drawable.ic_romance, "רומנטי"), scifi(R.drawable.ic_scifi, "מדע בדיוני"), animation(R.drawable.ic_animation, "מצוירים"), family(R.drawable.ic_family, "משפחה"),
     drama(R.drawable.ic_drama, "דרמה"), adventure(R.drawable.ic_adventure, "הרפתקאות"), war(R.drawable.ic_war, "מלחמה"), documentary(R.drawable.ic_documentary, "דוקו"), fresh(R.drawable.ic_fresh, "חדשים"), classic(R.drawable.ic_classic, "קלאסיקות"), short(R.drawable.ic_short, "קצרים");
 
     companion object {
@@ -113,7 +113,7 @@ enum class Filter(val icon: Int, val title: String) {
     /** The light that lies over its page, far from bright. */
     val mood get() = android.graphics.Color.parseColor(when (this) {
         israeli -> "#1F5FD0"; dubbed -> "#E08A1E"; comedy -> "#E0A11E"; horror -> "#B3121D"; action -> "#E0561B"; thriller -> "#1E7F8C"; crime -> "#5A6B85"; romance -> "#D13A78"
-        scifi -> "#3A5BE0"; animation -> "#1FA37A"; anime -> "#C2417F"; family -> "#3FA34D"; drama -> "#8A5A3C"; adventure -> "#B8862B"; war -> "#6E7A3A"; documentary -> "#2F8F9E"; fresh -> "#7A3FD6"; classic -> "#A67C45"; short -> "#4D7BD1"
+        scifi -> "#3A5BE0"; animation -> "#1FA37A"; family -> "#3FA34D"; drama -> "#8A5A3C"; adventure -> "#B8862B"; war -> "#6E7A3A"; documentary -> "#2F8F9E"; fresh -> "#7A3FD6"; classic -> "#A67C45"; short -> "#4D7BD1"
     })
 
     fun query(k: Kind): String {
@@ -129,7 +129,6 @@ enum class Filter(val icon: Int, val title: String) {
             action -> g(28, 10759); thriller -> g(53, 9648); crime -> g(80, 80)
             romance -> if (m) "with_genres=10749$floor" else "with_keywords=9840$floor"
             scifi -> g(878, 10765); animation -> g(16, 16)
-            anime -> "with_keywords=210024$floor"
             family -> g(10751, 10751); drama -> g(18, 18); adventure -> g(12, 10759); war -> g(10752, 10768)
             documentary -> if (m) "with_genres=99&sort_by=popularity.desc&vote_count.gte=60&vote_average.gte=6.8" else "with_genres=99&sort_by=popularity.desc&vote_count.gte=30&vote_average.gte=7"
             fresh -> if (m) "primary_release_date.gte=${day(-300)}&sort_by=popularity.desc&vote_count.gte=80&vote_average.gte=6"
