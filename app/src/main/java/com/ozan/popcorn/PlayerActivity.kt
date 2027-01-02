@@ -171,6 +171,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         name.text = sided(t.name); name.visibility = View.VISIBLE; logo.visibility = View.GONE; hud.title(sided(t.name), ""); hud.logo(null); logo.tag = null
         backdrop.show(t.backdrop); cover.alpha = 1f; cover.visibility = View.VISIBLE; status.text = "מחפש מקורות…"
         glimpse.close(); kettle.again(); kettle.poster(t.poster)
+        sitting = null          // while the new one is being made nobody may still speak of the old film, or its logo comes along
         val s = Sitting(this, o, this); sitting = s; Playing.now = this
         screen.player = s.player
         changed()
@@ -218,6 +219,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
             override fun words() = subtitles()
             override fun sound() = sounds()
             override fun light(mode: Int) = ambience(mode)
+            override fun choosing() = lift()
             override fun toggle() { sitting?.toggle(); linger() }
         }) { glimpse.picture(it) }
         root.addView(hud, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -322,7 +324,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
     }
     /** The words stand over the line of time while it is there, whether one line or two: they grow upwards. */
     private fun lift() {
-        val up = if (hud.shown) -dp(Hud.CLEAR - 30).toFloat() else 0f; val seen = if (hud.watching) 0f else 1f
+        val up = if (hud.shown) -dp(Hud.CLEAR - 30).toFloat() else 0f; val seen = if (hud.watching || hud.choosing) 0f else 1f
         listOfNotNull(words, screen.subtitleView).forEach { it.animate().translationY(up).alpha(seen).setDuration(Hud.FADE).setInterpolator(android.view.animation.DecelerateInterpolator()).start() }
         higher.animate().alpha(if (hud.shown) 0f else 1f).setDuration(Hud.FADE).start()
         listOf(toast, better).forEach { it.translationY = if (hud.shown) dp(74).toFloat() else 0f }

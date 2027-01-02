@@ -116,7 +116,8 @@ fun Context.tab(name: String, click: () -> Unit) = label(16f, CREAM, R.font.rubi
 fun TextView.icon(res: Int?) {
     val d = res?.let { context.getDrawable(it)?.mutate() }?.apply {
         // The flag keeps its own colors and its own shape.
-        if (res == R.drawable.ic_israeli) setBounds(0, 0, dp(26), dp(19)) else { setBounds(0, 0, dp(18), dp(18)); setTintList(textColors) }
+        if (res == R.drawable.ic_israeli) setBounds(0, 0, dp(26), dp(19)) else if (res == R.drawable.ic_horror) { val n = (dp(18) * 1.25f).toInt(); setBounds(0, 0, n, n); setTintList(textColors) }        // narrow, so it looks smaller than the others
+        else { setBounds(0, 0, dp(18), dp(18)); setTintList(textColors) }
     }
     setCompoundDrawablesRelative(d, null, null, null)
     compoundDrawablePadding = dp(8)

@@ -90,7 +90,7 @@ class Reel(c: Context, private val picture: (Int) -> Bitmap?) : View(c) {
 /** What lies over the film: who it is on the right, what else can be done on the left, and the time below. The middle stays the film's. */
 @SuppressLint("ViewConstructor")
 class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : FrameLayout(c) {
-    interface Does { fun leave(); fun restart(); fun next(); fun episodes(); fun sources(); fun more(); fun words(); fun sound(); fun light(mode: Int); fun toggle() }
+    interface Does { fun leave(); fun restart(); fun next(); fun episodes(); fun sources(); fun more(); fun words(); fun sound(); fun light(mode: Int); fun choosing(); fun toggle() }
     companion object { const val FADE = 220L; /** From here up nothing of the keys is in the way of the words. */ const val CLEAR = 124 }
 
     /** SHOWN, or nothing at all, or in a long pause only whose film it is. */
@@ -148,10 +148,10 @@ class Hud(c: Context, private val does: Does, picture: (Int) -> Bitmap?) : Frame
         menu.translationX = x - wide / 2f; menu.translationY = -(height - (p[1] - q[1]) + dp(9)).toFloat(); menu.pivotX = wide / 2f; menu.pivotY = dp(134).toFloat()
         menu.animate().cancel(); menu.tag = true; menu.visibility = VISIBLE; menu.alpha = 0f; menu.scaleX = 0.5f; menu.scaleY = 0.4f
         menu.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(190).setInterpolator(DecelerateInterpolator(1.8f)).withEndAction(null).start()
-        menu.getChildAt(Ambience.mode).requestFocus()
+        menu.getChildAt(Ambience.mode).requestFocus(); does.choosing()
     }
     fun close(back: Boolean) {
-        if (!choosing) return; menu.tag = false; if (back) lamp.requestFocus()
+        if (!choosing) return; menu.tag = false; if (back) lamp.requestFocus(); does.choosing()
         menu.animate().cancel(); menu.animate().alpha(0f).scaleX(0.6f).scaleY(0.5f).setDuration(140).withEndAction { if (!choosing) { menu.visibility = GONE } }.start()
     }
 
