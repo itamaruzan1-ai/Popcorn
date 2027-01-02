@@ -159,7 +159,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             }
             Part.SHOW -> {
                 val box = FrameLayout(a); stage(box, 190)
-                show = { box.removeAllViews(); val k = KettleView(a); kettle = k; box.addView(k, FrameLayout.LayoutParams(MATCH, dp(330), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = -dp(36) }); k.again(); k.boil(true) }; show?.invoke()
+                show = { box.removeAllViews(); val k = KettleView(a); kettle = k; box.addView(k, FrameLayout.LayoutParams(MATCH, a.dp(330), Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = -a.dp(36) }); k.again(); k.boil(true) }; show?.invoke()
                 pick("האנימציה", null, { if (Bag.chosen) "שקית במיקרוגל" else "סיר" }) { Prefs.put("popcornShow", if (Bag.chosen) "pot" else "bag") }
                 flag("צלילי פצפוץ", null, "popSound", true)
             }
