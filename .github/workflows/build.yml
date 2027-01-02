@@ -1,15 +1,8 @@
-name: Build Popcorn APK
-
-on:
-  push:
-    branches: [main, work]
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
+name: Try
+on: { push: { branches: [work] } }
+permissions: { contents: write }
 jobs:
-  build:
+  try:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,15 +12,21 @@ jobs:
         with: { gradle-version: 8.10.2 }
       - name: Build
         run: |
-          gradle --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Popcorn.apk
-      - uses: actions/upload-artifact@v4
-        with: { name: Popcorn, path: Popcorn.apk }
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: popcorn-${{ github.run_number }}
-          name: פופקורן 1.${{ github.run_number }}
-          files: Popcorn.apk
-          target_commitish: ${{ github.sha }}
-          body: פופקורן ל-Mi Box, גרסה 1.${{ github.run_number }}
+          mkdir -p shots; sudo apt-get install -y -q ffmpeg > /dev/null 2>&1 || true
+          gradle --no-daemon assembleRelease > shots/build.txt 2>&1 || { grep -E "^e:|error|wrong|FAILED|Could not" -A3 shots/build.txt | head -60 > shots/errors.txt; touch failed; }
+          ls -la app/build/outputs/apk/release >> shots/build.txt || true
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: hashFiles('failed') == ''
+        continue-on-error: true
+        timeout-minutes: 18
+        with: { api-level: 30, target: android-tv, arch: x86, profile: tv_1080p, emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim, script: bash try.sh }
+      - name: Hand over
+        if: always()
+        run: |
+          rm -rf /tmp/o && mkdir /tmp/o && cp shots/* /tmp/o/ && cd /tmp/o && git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@x commit -qm shots
+          git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} shots
