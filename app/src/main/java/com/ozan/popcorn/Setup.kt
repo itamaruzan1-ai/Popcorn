@@ -91,14 +91,14 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
         val name = a.label(16f, 0xFFDEDEE2.toInt(), R.font.rubik_medium).apply { text = p.title }; addView(name, LinearLayout.LayoutParams(0, WRAP, 1f))
         setOnFocusChangeListener { v, on ->
             name.setTextColor(if (on) NIGHT else 0xFFDEDEE2.toInt()); icon.setColorFilter(if (on) NIGHT else 0xFFC9C9CF.toInt()); v.animate().scaleX(if (on) 1.04f else 1f).scaleY(if (on) 1.04f else 1f).setDuration(150).start()
-            if (on && part != p) { part = p; fill() }
+            if (on && !writing && part != p) { part = p; fill() }
         }
         setOnClickListener { lines.firstOrNull()?.first?.requestFocus() }
     }
 
     /** The lines of the part that is chosen. */
     private fun fill() {
-        val at = lines.indexOfFirst { it.first.hasFocus() }
+        val at = lines.indexOfFirst { it.first.hasFocus() }; writing = true
         tabs.forEach { (p, v) -> v.isSelected = p == part }
         kettle = null; show = null; head.removeAllViews(); pane.removeAllViews(); if (at < 0) scroll.scrollTo(0, 0); val made = ArrayList<Pair<View, () -> Unit>>()
         fun text(s: String, size: Float, color: Int = CREAM, font: Int = R.font.rubik_regular, top: Int = 0) = pane.addView(a.label(size, color, font, 4).apply { text = s; setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(top); marginStart = a.dp(6); marginEnd = a.dp(6) })
@@ -178,10 +178,14 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
             }
         }
         lines = made
-        if (at >= 0) (lines.getOrNull(at) ?: lines.lastOrNull())?.first?.requestFocus() else listOf(head, scroll).forEach { it.alpha = 0f; it.translationX = -a.dp(14).toFloat(); it.animate().alpha(1f).translationX(0f).setDuration(200).start() }
+        if (at >= 0) (lines.getOrNull(at) ?: lines.lastOrNull())?.first?.requestFocus()
+        writing = false
+        if (at < 0) listOf(head, scroll).forEach { it.alpha = 0f; it.translationX = -a.dp(14).toFloat(); it.animate().alpha(1f).translationX(0f).setDuration(200).start() }
     }
     /** What was pressed changes which lines there are. */
     private var again = false
+    /** The lines are written anew: a focus that falls on a part meanwhile isn't a choice of it. */
+    private var writing = false
 
     private fun line(l: Line): Pair<View, () -> Unit> {
         val title = a.label(16.5f, CREAM, R.font.rubik_medium, 2).apply { text = l.title }; val about = l.about?.let { a.label(13f, DIM, lines = 2).apply { text = it } }
