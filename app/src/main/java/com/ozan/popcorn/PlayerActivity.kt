@@ -54,6 +54,13 @@ class WordsView(c: Context) : TextView(c) {
         // A comma or a digit from another font would push its line away from the other one.
         if (android.os.Build.VERSION.SDK_INT >= 28) isFallbackLineSpacing = false; includeFontPadding = false; spaced = true; even()
     }
+    /** A dash stands at its first word. And in the owner's own font, where the room between two words is large, it is made like in the others. */
+    fun say(s: String) {
+        val t = s.lines().joinToString("\n") { dash.replace(it, "$1") }
+        val wide = paint.measureText(" ") / textSize
+        text = if (Prefs.face != "mine" || wide <= 0.23f || ' ' !in t) t else android.text.SpannableString(t).apply { t.forEachIndexed { i, c -> if (c == ' ') setSpan(android.text.style.ScaleXSpan(0.22f / wide), i, i + 1, 0) } }
+    }
+    private val dash = Regex("^([-\u2013\u2014])\\s+")
     /** The same distance between two lines in every font, whatever room the font itself asks for. */
     private fun even() { if (spaced) { val f = paint.fontMetrics; setLineSpacing(textSize * 1.2f - (f.descent - f.ascent), 1f) } }
     override fun setTextSize(unit: Int, size: Float) { super.setTextSize(unit, size); even() }
@@ -330,7 +337,7 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         listOf(toast, better).forEach { it.translationY = if (hud.shown) dp(74).toFloat() else 0f }
     }
 
-    override fun words(text: String, above: String) { words.text = text; higher.text = above }
+    override fun words(text: String, above: String) { words.say(text); higher.say(above) }
     override fun pictures(cues: CueGroup?) { screen.subtitleView?.apply { visibility = if (cues == null) View.GONE else View.VISIBLE; setCues(cues?.cues ?: emptyList()) } }
     override fun say(text: String) { toast.text = text; toast.translationX = if (cover.visibility == View.VISIBLE) root.width * 0.26f else 0f;      // not over the poster
         toast.animate().cancel(); toast.animate().alpha(1f).setDuration(160).withEndAction { toast.animate().alpha(0f).setStartDelay(2600).setDuration(400).start() }.setStartDelay(0).start() }
