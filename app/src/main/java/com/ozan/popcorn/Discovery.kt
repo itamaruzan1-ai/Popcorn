@@ -63,10 +63,10 @@ object Discovery {
 
     /** A picture for every category, each from another title, known ones only, and others tomorrow. */
     suspend fun covers(k: Kind): Map<String, String?> {
-        val known = Kept.of("covers3-${k.id}", 72.0) {
-            Filter.entries.filter { it != Filter.israeli && it != Filter.dubbed }.pmap { f ->
+        val known = Kept.of("covers3-${k.id}" + (if (Filter.animeOn) "-anime" else ""), 72.0) {
+            Filter.entries.filter { it != Filter.israeli && it != Filter.dubbed && (it != Filter.anime || Filter.animeOn) }.pmap { f ->
                 val all = Tmdb.discover(k, f.query(k)).filter { it.backdrop != null }
-                val good = if (f == Filter.fresh) all else all.filter { it.votes >= (if (k.movies) 1500 else 400) && it.language == "en" }
+                val good = if (f == Filter.fresh) all else all.filter { it.votes >= (if (k.movies) 1500 else 400) && (it.language == "en" || f == Filter.anime) }
                 Rail(f.name, "", (if (good.size >= 3) good else all).take(12))
             }.filter { it.items.isNotEmpty() }
         }
@@ -249,7 +249,7 @@ object Discovery {
 
     /** A celebration of one genre: what is hot in it, the shelves that only it has, and the best, the new and the hidden. Every title stands once. */
     suspend fun genre(f: Filter, k: Kind): List<Rail> = Kept.of("genre1-${f.name}-${k.id}", 12.0) {
-        val day = if (k.movies) "primary_release_date" else "first_air_date"; val skip = Taste.hidden(); val quiet = "&without_keywords=210024"
+        val day = if (k.movies) "primary_release_date" else "first_air_date"; val skip = Taste.hidden(); val quiet = if (f == Filter.anime) "" else "&without_keywords=210024"
         fun real(q: String) = q.replace("@from", "$day.gte").replace("@to", "$day.lte").replace("@new", day(-300)) + quiet
         // What makes it this genre, without how it is sorted.
         val base = f.query(k).split("&").filter { !it.startsWith("sort_by") && !it.startsWith("vote_") }.joinToString("&") + if (f == Filter.horror || f == Filter.thriller || f == Filter.crime || f == Filter.war || f == Filter.romance) "&without_genres=16" else ""
@@ -289,7 +289,7 @@ object Discovery {
         else -> Tmdb.named(s.getJSONArray("titles").strings(), k)
     }
 
-    suspend fun hub(h: Hub, brand: Brand?, k: Kind): List<Rail> = Kept.of("hub-${h.id}-${brand?.id ?: ""}-${k.id}", 8.0) {
+    suspend fun hub(h: Hub, brand: Brand?, k: Kind): List<Rail> = Kept.of("hub-${h.id}-${brand?.id ?: ""}-${k.id}" + (if (Filter.animeOn) "-anime" else ""), 8.0) {
         val offer = lookup(h.id, k).first
         val ten: List<Title>; val popular: List<Title>; val title: String; val plans: List<Shelf>
         if (brand != null) {
