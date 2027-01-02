@@ -547,7 +547,10 @@ class TitleScreen(a: MainActivity, private val t: Title) : Screen(a), Actions {
     private val liked = a.pill("") { toggle(Vote.liked) }
     private val no = a.pill("לא בשבילי", R.drawable.ic_no) { toggle(Vote.disliked) }
     private val seen = a.pill("ראיתי", R.drawable.ic_eye) { Store.markSeen(t, listOf(null), !Store.isSeen(t)); marks() }.apply { visibility = if (t.kind.movies) View.VISIBLE else View.GONE }
-    private val trailer = a.pill("טריילר", R.drawable.ic_trailer) { watchTrailer() }.apply { visibility = View.GONE }
+    private val trailer = a.pill("טריילר", R.drawable.ic_trailer) { watchTrailer() }.apply {
+        visibility = View.GONE
+        val grow = onFocusChangeListener; setOnFocusChangeListener { v, on -> grow?.onFocusChange(v, on); if (on) clap() }
+    }
 
     private var details: JSONObject? = null
     private val ready = scope.async(Dispatchers.IO) { Tmdb.get(Nuvio.details(t)) }

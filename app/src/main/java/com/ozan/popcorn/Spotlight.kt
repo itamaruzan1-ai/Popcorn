@@ -106,6 +106,8 @@ object Scenes {
 class Sticker(val icon: Int, val name: String, val text: String)
 
 object Stickers {
+    /** Those that are not a genre of their own in the app. */
+    private val own = mapOf("music" to R.drawable.ic_music, "reality" to R.drawable.ic_reality, "fantasy" to R.drawable.ic_fantasy)
     private val said = mapOf(
         35 to ("comedy" to listOf("לצחוק בלי לחשוב יותר מדי", "ערב קליל על הספה", "הבדיחות כאן פוגעות")),
         27 to ("horror" to listOf("עדיף עם האור דולק", "לא לראות לבד", "תחזיקו חזק את השמיכה")),
@@ -115,19 +117,19 @@ object Stickers {
         9648 to ("thriller" to listOf("חידה עד הסוף", "שום דבר לא כמו שהוא נראה")),
         10749 to ("romance" to listOf("פרפרים בבטן", "לראות ביחד, מתחת לשמיכה")),
         878 to ("scifi" to listOf("מסע לעולם אחר", "העתיד כבר כאן", "לשכוח לשעתיים מכדור הארץ")),
-        14 to ("adventure" to listOf("קצת קסם לסוף היום", "עולם שלם לגלות")),
+        14 to ("fantasy" to listOf("קצת קסם לסוף היום", "עולם שלם לגלות")),
         10751 to ("family" to listOf("לכל המשפחה, על ספה אחת", "גם הגדולים ייהנו")),
         16 to ("animation" to listOf("מצויר, ולא רק לילדים", "צבעים שעושים טוב")),
         12 to ("adventure" to listOf("יוצאים להרפתקה", "מסע שלא שוכחים")),
         99 to ("documentary" to listOf("סיפור אמיתי ששווה להכיר", "המציאות עולה על הדמיון")),
         10752 to ("war" to listOf("סיפור של אומץ")), 36 to ("classic" to listOf("חזרה בזמן")),
-        10402 to ("romance" to listOf("להגביר ולשיר")), 10764 to ("comedy" to listOf("אי אפשר לראות רק פרק אחד")),
+        10402 to ("music" to listOf("להגביר ולשיר")), 10764 to ("reality" to listOf("אי אפשר לראות רק פרק אחד")),
         18 to ("drama" to listOf("סיפור שנשאר איתך", "ערב של סיפור טוב", "להכין טישו")))
 
     fun of(t: Title, going: Boolean = false): List<Sticker> {
         val out = ArrayList<Sticker>()
         if (going) out += Sticker(R.drawable.ic_play, "going", "ממשיכים מאיפה שעצרת")
-        t.place?.takeIf { it in 1..10 }?.let { out += Sticker(R.drawable.ic_fresh, "rank", if (it == 1) "הכי חם היום" else "מקום $it היום") }
+        t.place?.takeIf { it in 1..10 }?.let { out += Sticker(R.drawable.ic_flame, "rank", if (it == 1) "הכי חם היום" else "מקום $it היום") }
         Novelty.known(t)?.line?.takeIf { it.isNotEmpty() }?.let {
             // The flame is the place of today's list alone. What is still to come has a page of a calendar, and a film that comes home a house.
             val says = it.substringBefore("  ·  ")
@@ -137,7 +139,7 @@ object Stickers {
         if (t.israeli) out += Sticker(R.drawable.ic_israeli, "israeli", "תוצרת הארץ")
         if (t.rating >= 8 && t.votes > 1200) out += Sticker(R.drawable.ic_heart_full, "loved", "אחד האהובים שיש")
         // The same title always says the same.
-        Taste.common(t.genres).sortedBy { if (it == 18) 1 else 0 }.firstNotNullOfOrNull { said[it] }?.let { (icon, lines) -> out += Sticker(Filter.entries.firstOrNull { it.name == icon }?.icon ?: R.drawable.ic_drama, icon, lines[t.tmdb % lines.size]) }
+        Taste.common(t.genres).sortedBy { if (it == 18) 1 else 0 }.firstNotNullOfOrNull { said[it] }?.let { (icon, lines) -> out += Sticker(own[icon] ?: Filter.entries.firstOrNull { it.name == icon }?.icon ?: R.drawable.ic_drama, icon, lines[t.tmdb % lines.size]) }
         return out.take(2)
     }
 
@@ -278,9 +280,13 @@ class StretchView(c: Context, private val flat: Int = 0) : View(c) {
         fun wave(times: Float) = kotlin.math.sin(turn * times)
         when (name) {
             "loved", "romance", "going" -> { val p = (t * 3) % 1; val s = 1 + 0.2f * fade * (if (p < 0.18f) kotlin.math.sin(p / 0.18f * Math.PI).toFloat() else if (p in 0.24f..0.42f) 0.7f * kotlin.math.sin((p - 0.24f) / 0.18f * Math.PI).toFloat() else 0f); k.scale(s, s, cx, cy) }
-            "rank", "fresh" -> { k.scale(1 + 0.05f * fade * wave(7f), 1 + 0.16f * fade * wave(5f), cx, cy + side / 2f); k.rotate(4 * fade * wave(3f), cx, cy + side / 2f) }
+            "rank" -> { k.scale(1 + 0.05f * fade * wave(7f), 1 + 0.16f * fade * wave(5f), cx, cy + side / 2f); k.rotate(4 * fade * wave(3f), cx, cy + side / 2f) }
             "scifi" -> k.translate(0f, -dp(3) * fade * (0.5f + 0.5f * wave(2f)))
             "horror", "action" -> k.rotate(9 * fade * wave(9f), cx, cy)
+            // The eye blinks twice, the notes sway, the wand is waved.
+            "reality" -> { val p = (t * 2) % 1; k.scale(1f, if (p in 0.3f..0.5f) 1 - 0.85f * kotlin.math.sin((p - 0.3f) / 0.2f * Math.PI).toFloat() else 1f, cx, cy) }
+            "music" -> { k.rotate(9 * fade * wave(3f), cx, cy); k.translate(0f, -dp(2) * fade * kotlin.math.abs(wave(3f))) }
+            "fantasy" -> k.rotate(16 * fade * wave(2f), cx - side / 2f, cy + side / 2f)
             "comedy", "short" -> k.rotate(14 * fade * wave(3f), cx, cy)
             else -> { val s = 1 + 0.16f * fade * kotlin.math.abs(wave(1.5f)); k.scale(s, s, cx, cy) }
         }

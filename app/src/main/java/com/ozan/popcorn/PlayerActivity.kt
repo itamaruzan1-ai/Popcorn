@@ -191,8 +191,8 @@ class PlayerActivity : Activity(), Sitting.Ui, Playing {
         screen = PlayerView(this).apply { useController = false; setShutterBackgroundColor(Color.BLACK); isFocusable = false; descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS; subtitleView?.visibility = View.GONE; setKeepContentOnPlayerReset(true) }
         root.addView(screen, FrameLayout.LayoutParams(MATCH, MATCH))
         words = WordsView(this)
-        spin = android.widget.ProgressBar(this).apply { visibility = View.GONE; indeterminateTintList = android.content.res.ColorStateList.valueOf(CORN) }
-        root.addView(spin, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER))
+        spin = PopcornLine(this).apply { visibility = View.GONE }
+        root.addView(spin, FrameLayout.LayoutParams(dp(50), dp(72), Gravity.CENTER))
         line2 = label(16f, CREAM, R.font.rubik_medium).apply { visibility = View.GONE; background = rounded(0xCC17171A.toInt(), dp(18).toFloat()); setPadding(dp(18), dp(8), dp(18), dp(8)) }
         root.addView(line2, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER).apply { topMargin = dp(64) })
 

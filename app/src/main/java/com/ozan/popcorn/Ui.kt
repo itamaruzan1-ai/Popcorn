@@ -121,6 +121,11 @@ fun TextView.icon(res: Int?) {
     setCompoundDrawablesRelative(d, null, null, null)
     compoundDrawablePadding = dp(8)
 }
+/** The jaw of the clapper comes down once on its board, and up again. Its picture has the jaw in a part of its own. */
+fun TextView.clap() {
+    val d = context.getDrawable(R.drawable.ic_clap) as? android.graphics.drawable.AnimatedVectorDrawable ?: return
+    d.setBounds(0, 0, dp(18), dp(18)); d.setTintList(textColors); setCompoundDrawablesRelative(d, null, null, null); d.start()
+}
 fun Context.pill(text: String, icon: Int, click: (TextView) -> Unit) = pill(text, click).apply { icon(icon) }
 
 fun ImageView.show(url: String?) { if (url == null) { dispose(); setImageDrawable(null) } else load(url) { crossfade(150) } }

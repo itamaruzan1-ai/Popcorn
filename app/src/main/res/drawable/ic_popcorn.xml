@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+<group android:name="kernels">
+<clip-path android:pathData="M-20 -30H44V9.5H-20Z" />
+<group android:name="kernel_1">
+<group android:translateX="5.9" android:translateY="8.2">
+<path android:pathData="M-2.8 0C-3.7 -1.3 -2.6 -2.9 -1.2 -2.6C0.3 -4.6 3 -3 2.6 -1.3C4 0.4 2.3 2.5 0.4 2.1C-1.1 3 -3.3 2 -2.8 0Z" android:strokeColor="#FFFFFF" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</group>
+</group>
+<group android:name="kernel_2">
+<group android:translateX="12" android:translateY="6.7">
+<path android:pathData="M-2.8 0C-3.7 -1.3 -2.6 -2.9 -1.2 -2.6C0.3 -4.6 3 -3 2.6 -1.3C4 0.4 2.3 2.5 0.4 2.1C-1.1 3 -3.3 2 -2.8 0Z" android:strokeColor="#FFFFFF" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</group>
+</group>
+<group android:name="kernel_3">
+<group android:translateX="18.1" android:translateY="8.2">
+<path android:pathData="M-2.8 0C-3.7 -1.3 -2.6 -2.9 -1.2 -2.6C0.3 -4.6 3 -3 2.6 -1.3C4 0.4 2.3 2.5 0.4 2.1C-1.1 3 -3.3 2 -2.8 0Z" android:strokeColor="#FFFFFF" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</group>
+</group>
+</group>
+<group android:name="box">
+<path android:pathData="M2.5 9.5H21.5L19 20.5Q18.7 22 17 22H7Q5.3 22 5 20.5ZM8.5 10L9.6 21.5M15.5 10L14.4 21.5" android:strokeColor="#FFFFFF" android:strokeWidth="1.9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</group>
+</vector>
