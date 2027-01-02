@@ -146,7 +146,7 @@ class SetupScreen(a: MainActivity, private val then: Title? = null, private val 
                 flag("כפתור דילוג על הפתיח", null, "skipIntro", true)
                 flag("התאמת קצב התמונה לסרט", "המסך מחשיך לרגע בהתחלה", "matchRate", false)
                 pick("משך קפיצה", null, { "${Prefs.jump} שניות" }) { turn("jump", Prefs.jump, listOf(5, 10, 15, 30)) }
-                pick("סנכרון בטריילרים", "נפרד מהסרטים, כי הנגן של YouTube עובד אחרת", { Prefs.number("voiceClip", Voice.SAME).let { if (it == Voice.SAME) "כמו בסרטים" else if (it == 0) "בלי תיקון" else "$it אלפיות" } }) { turn("voiceClip", Prefs.number("voiceClip", Voice.SAME), listOf(Voice.SAME, 0, 100, 150, 200, 250, 300, 350, 400, 500, 600)) }
+                pick("סנכרון בטריילרים", "נפרד מהסרטים, כי הנגן של YouTube עובד אחרת", { Voice.said(Voice.clip) }) { a.push(ClipSyncScreen(a)) }
                 flag("סנכרון דרך החומרה", "ניסיוני, בשיטה של נטפליקס. כשזה עובד לא צריך תיקון, והמספר למטה לא משפיע", "tunnel", false) { Voice.refused = false }
                 pick("סנכרון קול ותמונה", null, { Voice.said(Voice.of(false)) }) { a.push(SyncScreen(a)) }
             }

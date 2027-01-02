@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.ui.PlayerView
+import kotlin.math.max
 
 /**
  * Sound and picture together. The film's clock is the sound, so moving what that clock says moves the picture against it.
@@ -42,8 +43,9 @@ object Voice {
     @Volatile var tunnel = false; private set
 
     fun init() { plain = Prefs.number("voice", 0); opened = Prefs.number("voiceClosed", 9999).takeIf { it != 9999 } }
-    /** YouTube's own player goes another way than ours, so a trailer may need a number of its own. */
-    val clip get() = Prefs.number("voiceClip", SAME).let { if (it == SAME) of(false) else it }
+    /** YouTube's own player goes another way than ours and is less behind, so a trailer has a number of its own. Until the owner gives it, five eighths of the film's
+     * (on his box 400 in a film was about 250 in a trailer). */
+    val clip get() = Prefs.number("voiceClip", SAME).let { if (it == SAME) max(0, of(false) * 5 / 8) else it }
     const val SAME = 9999
     fun of(closed: Boolean) = if (closed) opened ?: plain else plain
     fun put(v: Int, closed: Boolean) {
@@ -93,4 +95,38 @@ class SyncScreen(a: MainActivity) : Screen(a) {
     private fun say() { now.text = Voice.said(Voice.of(false)) }
     override fun arrow(key: Int): Boolean { Voice.put(Voice.of(false) + if (key == KeyEvent.KEYCODE_DPAD_RIGHT) Voice.STEP else -Voice.STEP, false); say(); return true }
     override fun hidden() { player.release() }
+}
+
+/** The same popcorn, but in the very player that shows the trailers, with the delay that it will have there. What fits here fits in a trailer. */
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+class ClipSyncScreen(a: MainActivity) : Screen(a) {
+    private val now = a.label(24f, CORN, R.font.rubik_bold)
+    private val done = a.pill("מסונכרן", R.drawable.ic_check) { a.onBackPressed() }
+    private var web: android.webkit.WebView? = null
+    override val view = FrameLayout(a).apply {
+        addView(LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(48), dp(34), dp(48), dp(34))
+            addView(a.label(32f, CREAM, R.font.rubik_black).apply { text = "סנכרון בטריילרים" }, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(a.label(17f, CREAM, R.font.rubik_medium, 4).apply { setLineSpacing(0f, 1.25f); text = "הפופקורן צריך להתפוצץ בדיוק כשהוא נוגע בקו.\nשומעים אחרי שרואים? לוחצים ימינה.\nשומעים לפני שרואים? לוחצים שמאלה." }, LinearLayout.LayoutParams(dp(500), WRAP).apply { topMargin = dp(8) })
+            addView(now, LinearLayout.LayoutParams(dp(400), WRAP).apply { topMargin = dp(24) })
+            addView(done, LinearLayout.LayoutParams(WRAP, dp(40)).apply { topMargin = dp(20) })
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+    /** The page asks nothing of us here. */
+    private class Mute { @android.webkit.JavascriptInterface fun state(s: Int) {}; @android.webkit.JavascriptInterface fun time(now: Double, all: Double) {}; @android.webkit.JavascriptInterface fun wall() {}; @android.webkit.JavascriptInterface fun bad() {} }
+    override fun shown(first: Boolean) {
+        if (!first) return
+        say(); done.requestFocus()
+        val w = runCatching { android.webkit.WebView(a) }.getOrNull() ?: return; web = w
+        w.settings.javaScriptEnabled = true; w.settings.mediaPlaybackRequiresUserGesture = false; w.settings.allowFileAccess = true
+        w.setBackgroundColor(android.graphics.Color.BLACK); w.isFocusable = false; w.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        w.webChromeClient = object : android.webkit.WebChromeClient() { override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean { android.util.Log.i("Popcorn", "clip sync: " + m.message().take(200)); return true } }
+        w.webViewClient = object : android.webkit.WebViewClient() { override fun onPageFinished(v: android.webkit.WebView, url: String?) { tell(); v.evaluateJavascript(TRAILER_EYES, null) } }
+        w.addJavascriptInterface(Mute(), "app"); view.addView(w, 0, FrameLayout.LayoutParams(MATCH, MATCH))
+        w.loadDataWithBaseURL("file:///android_asset/intros/", "<body style='margin:0;background:#000;overflow:hidden'><div style='position:relative;width:100vw;height:100vh'><video src='sync.mp4' loop autoplay playsinline style='position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain'></video></div></body>", "text/html", "utf-8", null)
+    }
+    private fun tell() { web?.evaluateJavascript("window.late=${Voice.clip}", null) }
+    private fun say() { now.text = Voice.said(Voice.clip) }
+    override fun arrow(key: Int): Boolean { Prefs.put("voiceClip", (Voice.clip + if (key == KeyEvent.KEYCODE_DPAD_RIGHT) Voice.STEP else -Voice.STEP).coerceIn(0, 800)); tell(); say(); return true }
+    override fun hidden() { web?.let { it.loadUrl("about:blank"); view.removeView(it); it.destroy() }; web = null }
 }
