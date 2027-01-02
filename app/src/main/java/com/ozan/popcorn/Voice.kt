@@ -34,6 +34,13 @@ object Voice {
     /** What plays now goes to the TV closed, as it is. */
     @Volatile var closed = false; private set
 
+    /** The chip itself keeps sound and picture together, as Netflix does it. Then nothing is to be moved here. */
+    val hardware get() = Prefs.flag("tunnel", false) && !refused
+    /** It was asked for, and this box couldn't. Until the next start it isn't tried again. */
+    @Volatile var refused = false
+    /** It is on right now. */
+    @Volatile var tunnel = false; private set
+
     fun init() { plain = Prefs.number("voice", 0); opened = Prefs.number("voiceClosed", 9999).takeIf { it != 9999 } }
     /** YouTube's own player goes another way than ours, so a trailer may need a number of its own. */
     val clip get() = Prefs.number("voiceClip", SAME).let { if (it == SAME) of(false) else it }
@@ -47,10 +54,12 @@ object Voice {
 
     private class Sink(inner: AudioSink) : ForwardingAudioSink(inner) {
         private var mine = false
+        override fun enableTunnelingV21() { tunnel = true; super.enableTunnelingV21() }
+        override fun disableTunneling() { tunnel = false; super.disableTunneling() }
         override fun configure(f: Format, size: Int, channels: IntArray?) { mine = f.sampleMimeType != MimeTypes.AUDIO_RAW; closed = mine; super.configure(f, size, channels) }
         override fun getCurrentPositionUs(ended: Boolean): Long {
             val t = super.getCurrentPositionUs(ended)
-            return if (t == AudioSink.CURRENT_POSITION_NOT_SET || ended) t else t - of(mine) * 1000L
+            return if (t == AudioSink.CURRENT_POSITION_NOT_SET || ended || tunnel) t else t - of(mine) * 1000L
         }
     }
     class Renderers(c: Context) : DefaultRenderersFactory(c) {

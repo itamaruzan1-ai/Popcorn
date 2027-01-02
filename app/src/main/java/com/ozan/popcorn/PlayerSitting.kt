@@ -205,12 +205,20 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
         private suspend fun known(path: String): JSONObject? = facts[path] ?: withContext(Dispatchers.IO) { Tmdb.get(path) ?: Tmdb.get(path) }?.also { if (facts.size > 40) facts.clear(); facts[path] = it }
     }
 
+    private var blind = 0L
+    private fun tunnel(on: Boolean) { (player.trackSelectionParameters as? androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters)?.let { player.trackSelectionParameters = it.buildUpon().setTunnelingEnabled(on).build() } }
+    /** Back to the usual way, and the film goes on. */
+    private fun untunnel(why: String) { android.util.Log.i("Popcorn", "tunnel: $why"); Voice.refused = true; blind = 0; tunnel(false); ui.say("סנכרון החומרה לא עבד כאן, חזרתי לרגיל") }
     init {
+        if (Voice.hardware) tunnel(true)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) = state(state)
             override fun onPlayWhenReadyChanged(on: Boolean, why: Int) { if (!on) keep() else if (holding && player.playbackState == Player.STATE_READY) begin() else holding = false; ui.changed() }
             override fun onRenderedFirstFrame() { pictured = true; if (holding && player.playbackState == Player.STATE_READY) begin() }
-            override fun onPlayerError(e: PlaybackException) = broke(e)
+            override fun onPlayerError(e: PlaybackException) {
+                val its = e.errorCode in setOf(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED)
+                if (Voice.tunnel && Voice.hardware && its) { untunnel(e.errorCodeName); player.prepare() } else broke(e)
+            }
             override fun onTracksChanged(t: Tracks) = tracks(t)
             override fun onCues(g: CueGroup) = heard(g)
         })
@@ -599,6 +607,8 @@ class Sitting(private val c: Context, order: Order, private val ui: Ui) {
     private fun tick() {
         if (stage != Stage.ON) return
         val t = time; thaw(t)
+        // Sound, and no picture for some seconds.
+        if (Voice.tunnel && Voice.hardware && !pictured && player.playbackState == Player.STATE_READY) { if (blind == 0L) blind = now else if (now - blind > 5000) untunnel("no picture") } else blind = 0
         if (picked != null) { val w = Words.at(t - delay, cues); val h = Words.at(t - delay, cues, true); if (w != said || h != saidAbove) { said = w; saidAbove = h; ui.words(w, h) } }
         val ep = episode
         if (!spansAsked && series && ep != null && length > 300 && details != null && Prefs.flag("skipIntro", true)) { spansAsked = true; scope.launch { val l = Skips.of(title, ep, title.imdb(details), length); if (episode == ep) spans = l } }
