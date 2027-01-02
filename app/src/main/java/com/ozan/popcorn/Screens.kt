@@ -151,7 +151,7 @@ class HomeScreen(a: MainActivity) : Shelves(a) {
                 Discovery.home(k) { list ->
                     withContext(Dispatchers.Main) {
                         if (k != kind) return@withContext
-                        val fresh = rails.isEmpty(); rails = list
+                        val fresh = rails.isEmpty(); if (fresh) Turn.again(); rails = list.map { it.copy(items = it.items.map(Turn::of)) }; if (list.isNotEmpty()) Turn.learn(scope, list)
                         if (list.isEmpty()) {     // just after the streamer wakes up the network takes a while
                             waiting.say("מחכה לחיבור לאינטרנט…")
                             scope.launch { delay(3000); if (k == kind && rails.isEmpty()) refresh() }
