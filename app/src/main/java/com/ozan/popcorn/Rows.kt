@@ -126,7 +126,7 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
         val name = c.label(19f, CREAM, R.font.rubik_bold)
         val logo = ImageView(c).apply { roundCorners(dp(6)) }
         val head = LinearLayout(c).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(6), dp(48), 0)
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(48), dp(6), dp(48), 0); clipChildren = false; clipToPadding = false
             addView(logo, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) }); addView(name)
         }
         val items = ItemsAdapter(actions)
@@ -185,7 +185,7 @@ class RowsAdapter(private val actions: Actions) : RecyclerView.Adapter<RecyclerV
             name.text = r.title
             logo.visibility = if (r.logo == null) View.GONE else View.VISIBLE
             val own = r.logo == Israel.ESKIMO
-            logo.layoutParams = (logo.layoutParams as LinearLayout.LayoutParams).apply { width = itemView.context.dp(26); height = itemView.context.dp(if (own) 38 else 26) }
+            logo.layoutParams = (logo.layoutParams as LinearLayout.LayoutParams).apply { width = itemView.context.dp(26); height = itemView.context.dp(if (own) 34 else 26) }
             logo.clipToOutline = !own; if (own) { logo.show(null); logo.setImageResource(R.drawable.eskimo) } else logo.show(Tmdb.image(r.logo, "w92"))
             if (again) items.submit(r.items) else { items.reset(r.items); grid.selectedPosition = (places[r.id] ?: 0).coerceIn(0, maxOf(0, r.items.size - 1)) }
         }
